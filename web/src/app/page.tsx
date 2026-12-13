@@ -25,6 +25,7 @@ import {
 } from "@/lib/notes";
 import type { Note, PageContext, SyncState } from "@/lib/types";
 import { RichEditor } from "@/lib/editor/RichEditor";
+import { useNoteDraft } from "@/lib/editor/useNoteDraft";
 import { renderMarkdown } from "@/lib/markdown";
 import DeviceCodeCard from "./device-code-card";
 import NoteEditor from "./note-editor";
@@ -33,7 +34,6 @@ import { useI18n } from "./i18n-provider";
 type SessionState = "checking" | "signed-in" | "signed-out" | "offline" | "storage-error";
 type SaveState = "idle" | "saving" | "saved" | "queued" | "local";
 type EditorTarget = { kind: "new" } | { kind: "note"; id: string };
-type DraftState = "saved" | "pending" | "empty";
 type CurrentUser = { id: string; email: string };
 
 const CONNECT_INTENT_KEY = "folio-connect-extension";
@@ -65,8 +65,6 @@ export default function Home() {
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Note | null>(null);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
-  const [noteDraft, setNoteDraft] = useState("");
-  const [draftState, setDraftState] = useState<DraftState>("saved");
   const [session, setSession] = useState<SessionState>("checking");
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [workspaceScope, setWorkspaceScope] = useState(LOCAL_SCOPE);
@@ -344,40 +342,22 @@ export default function Home() {
   }
 
   const editingNote = editor?.kind === "note" ? notes.find((note) => note.id === editor.id) : undefined;
+  const noteDraft = useNoteDraft(editingNote, note => persistNote(note, false));
 
   function openEditor(target: EditorTarget) {
     if (target.kind === "note") {
       const note = notes.find((item) => item.id === target.id);
       if (!note) return;
-      setNoteDraft(note.content);
-      setDraftState("saved");
+      noteDraft.reset();
     }
     setEditor(target);
     // Let the Android back gesture close the editor instead of leaving the app.
     window.history.pushState({ folioEditor: true }, "");
   }
 
-  async function saveNoteDraft(): Promise<boolean> {
-    if (!editingNote || noteDraft === editingNote.content) return false;
-    const nextContent = noteDraft.trim();
-    if (nextContent === editingNote.content) return false;
-    if (!nextContent && !editingNote.selection) {
-      setDraftState("empty");
-      return false;
-    }
-    await persistNote({
-      ...editingNote,
-      content: nextContent,
-      tags: extractTags(nextContent),
-      updatedAt: new Date().toISOString(),
-    }, false);
-    setDraftState("saved");
-    return true;
-  }
-
   closeEditorRef.current = (save: boolean) => {
     if (save && editor?.kind === "note") {
-      void saveNoteDraft().then((changed) => { if (changed) syncInBackground(); });
+      void noteDraft.flush().then((changed) => { if (changed) syncInBackground(); });
     }
     setEditor(null);
     if (editor?.kind === "new") requestComposerFocus();
@@ -435,25 +415,6 @@ export default function Home() {
     const onPopState = () => closeEditorRef.current(true);
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, []);
-
-  useEffect(() => {
-    if (!editingNote) return;
-    if (noteDraft === editingNote.content || noteDraft.trim() === editingNote.content) return;
-    setDraftState("pending");
-    const timer = window.setTimeout(() => void saveNoteDraft(), 700);
-    return () => window.clearTimeout(timer);
-    // saveNoteDraft reads the same state this effect depends on.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [noteDraft, editingNote]);
-
-  // Backgrounding the app skips the debounce, so flush as soon as it is hidden.
-  const flushNoteDraftRef = useRef(saveNoteDraft);
-  flushNoteDraftRef.current = saveNoteDraft;
-  useEffect(() => {
-    const onHidden = () => { if (document.visibilityState === "hidden") void flushNoteDraftRef.current(); };
-    document.addEventListener("visibilitychange", onHidden);
-    return () => document.removeEventListener("visibilitychange", onHidden);
   }, []);
 
   async function commitDeletion(note: Note) {
@@ -892,11 +853,11 @@ export default function Home() {
       {editingNote && (
         <NoteEditor
           heading={formatNoteDate(editingNote.createdAt, new Date(), locale)}
-          status={draftState === "pending" ? t("saving") : draftState === "empty" ? t("editorStatusEmpty") : t("editorStatusSaved")}
-          value={noteDraft}
+          status={noteDraft.status === "pending" ? t("saving") : noteDraft.status === "empty" ? t("editorStatusEmpty") : t("editorStatusSaved")}
+          value={noteDraft.value}
           context={editingNote}
           placeholder={t("composerPlaceholder")}
-          onChange={setNoteDraft}
+          onChange={noteDraft.onChange}
           onClose={() => closeEditor()}
           onDelete={() => handleDelete(editingNote)}
         />

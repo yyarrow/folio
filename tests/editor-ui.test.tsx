@@ -4,6 +4,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import NoteEditor from "../entrypoints/sidepanel/NoteEditor";
+import * as markdown from "../lib/editor/markdown";
 import { RichEditor } from "../lib/editor/RichEditor";
 
 vi.mock("../lib/i18n", () => ({ t: (key: string) => key }));
@@ -103,4 +104,21 @@ test("Escape cancels only the link field, and an empty value unlinks", async () 
   again.value = "";
   key(again, "Enter");
   expect(props.onChange).toHaveBeenCalledWith("draft");
+});
+
+test("invalid editor JSON loads as literal paragraphs and stays clean until a user edit", () => {
+  const invalid = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "" }] }] };
+  const parser = vi.spyOn(markdown, "parseMarkdown").mockReturnValueOnce(invalid);
+  try {
+    act(() => root.render(<RichEditor {...props} value={"# Title\n\n**body**"} />));
+    expect(editor().getHTML()).toBe("<p># Title</p><p></p><p>**body**</p>");
+    parser.mockReturnValueOnce(invalid);
+    act(() => root.render(<RichEditor {...props} value={"## Updated\n<literal>"} />));
+    expect(editor().getHTML()).toBe("<p>## Updated</p><p>&lt;literal&gt;</p>");
+    expect(props.onChange).not.toHaveBeenCalled();
+    act(() => { editor().commands.insertContent("!"); });
+    expect(props.onChange).toHaveBeenCalledTimes(1);
+  } finally {
+    parser.mockRestore();
+  }
 });

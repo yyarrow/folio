@@ -53,6 +53,8 @@ describe("Folio Markdown round trip", () => {
   // safe backtick run (at least three), with a blank line for empty code.
   // Heading hard breaks become spaces. Unbalanced URL parentheses are
   // percent-encoded. Bare links require a boundary on both sides.
+  // Inline code follows CommonMark padding and uses the shortest safe delimiter.
+  // Merged table cells expand with empty placeholders to form a rectangle.
   const normalized = [
     ["a\r\nb\rc", "a\nb\nc"], ["\n\na\n\n\n\nb\n", "a\n\nb"],
     ["# H\ntext\n- item", "# H\n\ntext\n\n- item"], ["* a\n+ b", "- a\n- b"],
@@ -80,6 +82,40 @@ describe("Folio Markdown round trip", () => {
     expect(editor.state.doc.firstChild!.type.name).toBe("paragraph");
     expect(editor.state.doc.firstChild!.textContent).toBe(text.replace(/\n/g, ""));
     expect(editor.state.doc.firstChild!.firstChild!.marks).toHaveLength(0);
+  });
+
+  test.each([" ", "  ", "     "])("all-space code %j never creates an empty node", spaces => {
+    const before = "before ``" + spaces + "`` after";
+    const after = "before `" + spaces + "` after";
+    expect(roundTrip(before)).toBe(after);
+    expect(roundTrip(after)).toBe(after);
+    expect(editor.state.doc.firstChild!.child(1).text).toBe(spaces);
+    expect(editor.state.doc.firstChild!.child(1).marks[0]!.type.name).toBe("code");
+  });
+
+  test("inline code removes only one pair of padding spaces", () => {
+    expect(roundTrip("` x `")).toBe("`x`");
+    expect(roundTrip("`  x  `")).toBe("`  x  `");
+    expect(editor.state.doc.textContent).toBe(" x ");
+  });
+
+  test.each([
+    ["https://en.wikipedia.org/wiki/Rust_(programming_language)", "."],
+    ["https://a.co/x(y(z))", ")."], ["https://a.co/x(a)b", ")"],
+    ["https://a.co/(one)(two)", "，中文"],
+  ])("bare URL keeps its matching parentheses in %s", (href, suffix) => {
+    const md = href! + suffix!;
+    expect(roundTrip(md)).toBe(md);
+    expect(editor.state.doc.firstChild!.firstChild!.marks[0]!.attrs.href).toBe(href);
+    expect(editor.state.doc.firstChild!.lastChild!.text).toBe(suffix);
+  });
+
+  test("table separator spans the widest row even when the header is shorter", () => {
+    const table = parseMarkdown("| A | B |\n| --- | --- |\n| 1 | 2 |").content![0]!;
+    table.content![0]!.content!.pop();
+    const md = serializeMarkdown(table);
+    expect(md).toBe("| A |  |\n| --- | --- |\n| 1 | 2 |");
+    expect(roundTrip(md)).toBe(md);
   });
 
   test("the link label stays separate from adjacent words and punctuation", () => {
@@ -214,6 +250,14 @@ describe("clipboard", () => {
     expect(editor.getHTML()).not.toMatch(/style=|class=|<img/);
   });
 
+  test("pasted colspan and rowspan leave placeholders for covered cells", () => {
+    const md = paste(`<table><tr><th colspan="2">Header</th><th>Other</th></tr>
+      <tr><td rowspan="2">first</td><td>middle</td><td>last</td></tr>
+      <tr><td>next</td><td>final</td></tr></table>`);
+    expect(md).toBe("| Header |  | Other |\n| --- | --- | --- |\n| first | middle | last |\n|  | next | final |");
+    expect(roundTrip(md)).toBe(md);
+  });
+
   test("Google Docs links, quotes, tables and code", () => {
     expect(paste(`<b style="font-weight:normal" id="docs-internal-guid"><blockquote><p>
       <a href="https://example.org" class="blue">visit</a>
@@ -244,5 +288,18 @@ describe("clipboard", () => {
     editor.view.pasteText(md);
     expect(serializeMarkdown(editor.getJSON())).toBe(md);
     expect(editor.getHTML()).toContain("<mark>mark</mark>");
+  });
+
+  test("failed JSON conversion pastes the original lines as plain text", () => {
+    editor.commands.clearContent();
+    const convert = vi.spyOn(editor.schema, "nodeFromJSON").mockImplementationOnce(() => {
+      throw new RangeError("Invalid text node");
+    });
+    try {
+      editor.view.pasteText("# Title\n**literal**");
+      expect(editor.getHTML()).toBe("<p># Title</p><p>**literal**</p>");
+    } finally {
+      convert.mockRestore();
+    }
   });
 });

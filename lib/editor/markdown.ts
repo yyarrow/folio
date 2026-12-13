@@ -139,14 +139,36 @@ function escapeBlock(line: string, i: number, lines: string[]) {
 }
 
 function table(rows: JSONContent[]) {
-  const row = (cells: string[]) => "| " + cells.join(" | ") + " |";
-  const lines = rows.map(r => row(r.content!.map(cell =>
-    serializeMarkdown(cell).replace(/\n+/g, " ").replace(/\|/g, "\\|"))));
-  lines.splice(1, 0, row(rows[0]!.content!.map(cell => {
-    const align = cell.attrs?.align;
+  // GFM has no merged cells. Reserve every covered slot, retaining text only
+  // in the top-left cell of each span.
+  const grid: (JSONContent | null)[][] = rows.map(() => []);
+  let width = 0;
+  rows.forEach((row, r) => {
+    let col = 0;
+    for (const cell of row.content ?? []) {
+      while (grid[r]![col] !== undefined) col++;
+      const across = Math.max(1, Number(cell.attrs?.colspan) || 1);
+      const down = Math.max(1, Number(cell.attrs?.rowspan) || 1);
+      for (let y = r; y < Math.min(rows.length, r + down); y++) {
+        for (let x = col; x < col + across; x++) grid[y]![x] = null;
+      }
+      grid[r]![col] = cell;
+      col += across;
+      width = Math.max(width, col);
+    }
+  });
+
+  const line = (value: (column: number) => string) =>
+    "| " + Array.from({ length: width }, (_, i) => value(i)).join(" | ") + " |";
+  const lines = grid.map(row => line(i => {
+    const cell = row[i];
+    return cell ? serializeMarkdown(cell).replace(/\n+/g, " ").replace(/\|/g, "\\|") : "";
+  }));
+  lines.splice(1, 0, line(i => {
+    const align = grid[0]![i]?.attrs?.align;
     return (align === "left" || align === "center" ? ":" : "") + "---"
       + (align === "right" || align === "center" ? ":" : "");
-  })));
+  }));
   return lines.join("\n");
 }
 

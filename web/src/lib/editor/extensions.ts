@@ -3,7 +3,7 @@ import { Code } from "@tiptap/extension-code";
 import { Highlight } from "@tiptap/extension-highlight";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
-import { Slice } from "@tiptap/pm/model";
+import { Fragment, type Schema, Slice } from "@tiptap/pm/model";
 import type { EditorProps } from "@tiptap/pm/view";
 import { StarterKit } from "@tiptap/starter-kit";
 import { safeUrl } from "./inline";
@@ -69,12 +69,23 @@ function isHighlight(color: string) {
   return alpha >= 0.3 && max >= 70 && chroma >= 16 && saturation >= 0.2;
 }
 
+export function plainParagraphs(schema: Schema, text: string) {
+  return Fragment.fromArray(text.split(/\r\n?|\n/).map(line =>
+    schema.nodes.paragraph!.create(null, line ? schema.text(line) : null)));
+}
+
 // The schema takes care of unsupported nodes, fonts, colors and sizes. Normalize
 // clipboard conventions that don't have semantic HTML equivalents first.
 export const clipboard: EditorProps = {
   clipboardTextParser(text, context) {
-    const doc = context.doc.type.schema.nodeFromJSON(parseMarkdown(text));
-    return Slice.maxOpen(doc.content);
+    const { schema } = context.doc.type;
+    try {
+      const doc = schema.nodeFromJSON(parseMarkdown(text));
+      doc.check();
+      return Slice.maxOpen(doc.content);
+    } catch {
+      return Slice.maxOpen(plainParagraphs(schema, text));
+    }
   },
   transformPastedHTML(html) {
     const template = document.createElement("template");

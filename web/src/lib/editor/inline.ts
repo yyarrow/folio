@@ -19,9 +19,20 @@ export function safeUrl(raw: string): boolean {
 
 function bareUrlEnd(text: string, from = 0) {
   let end = from;
-  while (end < text.length && !URL_END.test(text[end]!)) end++;
-  while (end > from && /[.,;:!?)]/.test(text[end - 1]!)) end--;
+  let open = 0;
+  for (let i = from; i < text.length && !URL_END.test(text[i]!); i++) {
+    const char = text[i]!;
+    if (char === "(") open++;
+    if (char === ")" && open) open--;
+    else if (/[.,;:!?)]/.test(char)) continue;
+    end = i + 1;
+  }
   return end;
+}
+
+// Code span padding is significant when the content consists entirely of spaces.
+function paddedCode(text: string) {
+  return text.startsWith(" ") && text.endsWith(" ") && /[^ ]/.test(text);
 }
 
 // Keep balanced URL parentheses readable. An unmatched one can end a link
@@ -93,11 +104,14 @@ export function parseInline(text: string, tags = false, active: Mark[] = [], lit
       const end = text.indexOf(c.repeat(size), i + size);
       if (end > i + size) {
         if (literals) { literals.add(i++); continue; }
-        flush(i);
         let code = text.slice(i + size, end);
-        if (size > 1 && code.startsWith(" ") && code.endsWith(" ")) code = code.slice(1, -1);
-        out.push({ type: "text", text: code, marks: [...active, { type: "code" }] });
-        i = plain = end + size;
+        if (paddedCode(code)) code = code.slice(1, -1);
+        if (code) {
+          flush(i);
+          out.push({ type: "text", text: code, marks: [...active, { type: "code" }] });
+          plain = end + size;
+        }
+        i = end + size;
       } else i += size;
       continue;
     }
@@ -230,7 +244,7 @@ export function serializeInline(nodes: JSONContent[], active: Mark[] = []): stri
     if (outer.type === "code") {
       const width = Math.max(0, ...Array.from(text.matchAll(/`+/g), m => m[0].length)) + 1;
       const ticks = "`".repeat(width);
-      result += ticks + (width > 1 ? " " + text + " " : text) + ticks;
+      result += ticks + (width > 1 || paddedCode(text) ? " " + text + " " : text) + ticks;
     } else {
       const inner = serializeInline(nodes.slice(i, end).map(n => ({
         ...n, marks: n.marks?.filter(m => m.type !== outer!.type),

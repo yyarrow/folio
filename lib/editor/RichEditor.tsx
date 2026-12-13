@@ -2,8 +2,8 @@
 
 import { EditorContent, useEditor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import { clipboard, extensions } from "./extensions";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
+import { clipboard, extensions, plainParagraphs } from "./extensions";
 import { parseMarkdown, serializeMarkdown } from "./markdown";
 import { Toolbar, type Translate } from "./Toolbar";
 
@@ -23,8 +23,7 @@ export interface RichEditorProps {
 }
 
 export function RichEditor({ value, onChange, onSubmit, placeholder, label, t, fullScreen, focusKey, children }: RichEditorProps) {
-  const [initial] = useState(() => parseMarkdown(value));
-  const current = useRef(value);
+  const current = useRef<string | null>(null);
   const editorProps = useMemo(() => ({
     ...clipboard,
     attributes: {
@@ -41,19 +40,27 @@ export function RichEditor({ value, onChange, onSubmit, placeholder, label, t, f
     extensions,
     editorProps,
     enablePasteRules: false,
-    content: initial,
     onUpdate({ editor }) {
       current.current = serializeMarkdown(editor.getJSON());
       onChange(current.current);
     },
   });
 
-  // Only replace external changes (restored draft, full-screen edits or reset).
-  // Re-parsing our own updates would move the cursor and disrupt IME input.
+  // Load the initial value and external replacements through the same checked
+  // path. Re-parsing our own updates would disrupt the cursor and IME input.
   useEffect(() => {
     if (!editor || value === current.current) return;
     current.current = value;
-    editor.chain().setMeta("addToHistory", false).setContent(parseMarkdown(value), { emitUpdate: false }).run();
+    try {
+      editor.chain().setMeta("addToHistory", false)
+        .setContent(parseMarkdown(value), { emitUpdate: false, errorOnInvalidContent: true }).run();
+    } catch {
+      // Bypass JSON conversion entirely and show the original text. Loading
+      // this fallback must neither rewrite storage nor add an undo step.
+      const { tr, doc, schema } = editor.state;
+      editor.view.dispatch(tr.replaceWith(0, doc.content.size, plainParagraphs(schema, value))
+        .setMeta("preventUpdate", true).setMeta("addToHistory", false));
+    }
   }, [editor, value]);
 
   const request = fullScreen ? 1 : focusKey;
