@@ -14,6 +14,9 @@ export default defineConfig({
     description: "__MSG_extensionDescription__",
     version: "0.5.1",
     host_permissions: ["https://folio.warmbeing.com/*"],
+    web_accessible_resources: [
+      { resources: ["thought.html"], matches: ["<all_urls>"], use_dynamic_url: true },
+    ],
     ...(browser === "firefox"
       ? { optional_permissions: ["<all_urls>"] }
       : { optional_host_permissions: ["<all_urls>"] }),

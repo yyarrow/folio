@@ -8,6 +8,8 @@
   "selectionButtonAccess": { "message": "需要访问所有网站的权限。" },
   "addThought": { "message": "添加想法" },
   "thoughtPlaceholder": { "message": "写下想法…" },
+  "thoughtFallback": { "message": "摘录已保存。请在 Folio 侧边栏添加想法。" },
+  "thoughtSaveFailed": { "message": "保存失败，请重试。" },
   "savedToFolio": { "message": "已保存到 Folio" },
   "nothingSelected": { "message": "未选中内容" },
   "image": { "message": "图片" },

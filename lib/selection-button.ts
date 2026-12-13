@@ -2,6 +2,7 @@ const KEY = "selection-button-enabled";
 const ACCESS = { origins: ["<all_urls>"] };
 const SCRIPT_ID = "folio-selection-button";
 const FILE = "/content-scripts/selection-button.js";
+export const FOLIO_ORIGIN = "https://folio.warmbeing.com";
 
 export async function selectionButtonEnabled() {
   return (await browser.storage.local.get(KEY))[KEY] === true;
@@ -25,7 +26,9 @@ export async function setSelectionButtonEnabled(enabled: boolean) {
   if (!enabled) await browser.permissions.remove(ACCESS);
 }
 
-const options = { matches: ACCESS.origins, allFrames: false, runAt: "document_idle" } as const;
+const options = {
+  matches: ACCESS.origins, excludeMatches: [FOLIO_ORIGIN + "/*"], allFrames: false, runAt: "document_idle" as const,
+};
 
 // WXT's browser types omit the Firefox-only MV2 contentScripts API.
 type Registration = { unregister(): Promise<void> };
@@ -36,8 +39,8 @@ type Firefox = typeof browser & {
 async function injectOpenTabs() {
   const tabs = await browser.tabs.query({ currentWindow: true, url: ["http://*/*", "https://*/*"] });
   // A protected or closing tab must not prevent injection into the others.
-  await Promise.allSettled(tabs.map(async ({ id }) => {
-    if (id === undefined) return;
+  await Promise.allSettled(tabs.map(async ({ id, url }) => {
+    if (id === undefined || url?.startsWith(FOLIO_ORIGIN + "/")) return;
     if (import.meta.env.FIREFOX) {
       await browser.tabs.executeScript(id, { file: FILE });
     } else {

@@ -8,6 +8,8 @@ export const messageKeys = [
   "selectionButtonAccess",
   "addThought",
   "thoughtPlaceholder",
+  "thoughtFallback",
+  "thoughtSaveFailed",
   "savedToFolio",
   "nothingSelected",
   "image",

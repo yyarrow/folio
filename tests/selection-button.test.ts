@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { shouldShowButton } from "../entrypoints/selection-button.content";
+import type { ContentScriptContext } from "wxt/utils/content-script-context";
+import contentScript, { selectionRect, shouldShowButton } from "../entrypoints/selection-button.content";
 import { selectionButtonEnabled, setSelectionButtonEnabled, setupSelectionButton } from "../lib/selection-button";
 
 afterEach(() => {
   document.body.replaceChildren();
   window.getSelection()?.removeAllRanges();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -44,6 +46,62 @@ describe("selection button visibility", () => {
     const selection = select('<div contenteditable="true"><span>Text</span></div>');
     expect(shouldShowButton(selection, document.body)).toBe(false);
   });
+
+  it("skips empty rects in either direction and rejects an empty bounding box", () => {
+    const range = document.createRange();
+    const first = new DOMRect(50, 20, 10, 12);
+    const last = new DOMRect(60, 40, 10, 12);
+    const boxes = [new DOMRect(0, 0, 0, 20), first, last, new DOMRect(0, 0, 20, 0)];
+    vi.spyOn(range, "getClientRects").mockReturnValue(Object.assign(boxes, { item: (i: number) => boxes[i] ?? null }));
+    const bounds = vi.spyOn(range, "getBoundingClientRect").mockReturnValue(first);
+    expect(selectionRect(range, true)).toBe(first);
+    expect(selectionRect(range, false)).toBe(last);
+    boxes.splice(1, 2);
+    expect(selectionRect(range, false)).toBe(first);
+    bounds.mockReturnValue(new DOMRect());
+    expect(selectionRect(range, false)).toBeUndefined();
+  });
+
+  it("uses a style fallback and saves the captured Markdown once if the iframe never responds", async () => {
+    vi.useFakeTimers();
+    const sendMessage = vi.fn().mockResolvedValue("one-time-token");
+    vi.stubGlobal("browser", {
+      storage: { local: { get: async () => ({ [key]: true }) }, onChanged: { addListener: vi.fn() } },
+      runtime: { sendMessage, getURL: () => "about:blank" },
+      i18n: { getMessage: (key: string) => key },
+    });
+    const events = new Map<string, (event: Event) => void>();
+    const ctx = {
+      onInvalidated: vi.fn(),
+      addEventListener: (_: unknown, name: string, handler: (event: Event) => void) => events.set(name, handler),
+    } as unknown as ContentScriptContext;
+    const attach = vi.spyOn(Element.prototype, "attachShadow");
+    // Keep a blank document in place of the extension page in happy-dom.
+    const navigate = vi.spyOn(HTMLIFrameElement.prototype, "src", "set")
+      .mockImplementation(function (this: HTMLIFrameElement) { this.srcdoc = ""; });
+    vi.spyOn(CSSStyleSheet.prototype, "replaceSync").mockImplementationOnce(() => { throw new Error("unsupported"); });
+    await contentScript.main(ctx);
+    const root = attach.mock.results[0]!.value as ShadowRoot;
+    expect(root.querySelector("style")?.textContent).toContain(":host");
+    const selection = select("<span><b>Quote</b></span>");
+    vi.spyOn(selection.getRangeAt(0), "getBoundingClientRect").mockReturnValue(new DOMRect(5, 5, 20, 10));
+    events.get("mouseup")!(new MouseEvent("mouseup"));
+    await vi.advanceTimersByTimeAsync(150);
+    root.querySelectorAll("button")[1]!.click();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(navigate).toHaveBeenCalledWith("about:blank#one-time-token");
+    expect(root.querySelector("textarea")).toBeNull();
+    selection.removeAllRanges();
+    events.get("scroll")!(new Event("scroll"));
+    events.get("resize")!(new Event("resize"));
+    expect(root.host.isConnected).toBe(true);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(sendMessage.mock.calls).toEqual([
+      [{ type: "prepare-thought", selection: "**Quote**" }],
+      [{ type: "capture-selection", selection: "**Quote**", fallback: true }],
+    ]);
+    expect(root.host.isConnected).toBe(false);
+  });
 });
 
 const access = { origins: ["<all_urls>"] };
@@ -77,7 +135,10 @@ async function start({ enabled = false, granted = false, registered = false } = 
     unregisterContentScripts: vi.fn(async () => { registered = false; }),
     executeScript: vi.fn().mockRejectedValueOnce(new Error("Protected page")).mockResolvedValue([]),
   };
-  const tabs = { query: vi.fn(async () => [{ id: 1 }, { id: 2 }]), executeScript: vi.fn() };
+  const tabs = {
+    query: vi.fn(async () => [{ id: 1 }, { id: 2 }, { id: 3, url: "https://folio.warmbeing.com/notes" }]),
+    executeScript: vi.fn(),
+  };
   const unregister = vi.fn();
   const register = vi.fn(async () => ({ unregister }));
   vi.stubGlobal("browser", { storage, permissions, scripting, tabs, contentScripts: { register } });
@@ -100,7 +161,8 @@ describe("optional selection access", () => {
     expect(await selectionButtonEnabled()).toBe(true);
     await vi.waitFor(() => expect(scripting.executeScript).toHaveBeenCalledTimes(2));
     expect(scripting.registerContentScripts).toHaveBeenCalledWith([{
-      id, matches: access.origins, js: [file], runAt: "document_idle", allFrames: false,
+      id, matches: access.origins, excludeMatches: ["https://folio.warmbeing.com/*"],
+      js: [file], runAt: "document_idle", allFrames: false,
     }]);
     expect(tabs.query).toHaveBeenCalledWith({ currentWindow: true, url: ["http://*/*", "https://*/*"] });
     expect(scripting.executeScript).toHaveBeenCalledWith({ target: { tabId: 2 }, files: [file] });
@@ -164,7 +226,8 @@ describe("optional selection access", () => {
     expect((await start(options)).register).toHaveBeenCalledTimes(1);
     const { register, unregister, scripting, tabs } = await start(options);
     expect(register).toHaveBeenCalledWith({
-      matches: access.origins, js: [{ file }], runAt: "document_idle", allFrames: false,
+      matches: access.origins, excludeMatches: ["https://folio.warmbeing.com/*"],
+      js: [{ file }], runAt: "document_idle", allFrames: false,
     });
     expect(scripting.getRegisteredContentScripts).not.toHaveBeenCalled();
     await setSelectionButtonEnabled(false);

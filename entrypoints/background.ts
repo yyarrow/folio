@@ -8,6 +8,7 @@ const MENU_ID = "save-to-folio";
 const UNDO_WINDOW = 60_000;
 const startedAt = Date.now();
 const recentCaptures = new Map<string, number>();
+const pendingThoughts = new Map<string, { tabId: number; selection: string }>();
 
 // Startup and onInstalled can overlap when the extension is installed or updated.
 let registering = false;
@@ -48,8 +49,7 @@ function showToast(message: string, undo: string, id?: string) {
   const host = document.createElement("div");
   host.dataset.folioToast = "";
   const root = host.attachShadow({ mode: "closed" });
-  const style = new CSSStyleSheet();
-  style.replaceSync(`
+  const css = `
     :host { all: initial !important; position: fixed !important; right: 18px !important;
       bottom: 18px !important; z-index: 2147483647 !important; }
     div { background: #302d27; color: #fffdf8; padding: 12px 18px; border-radius: 999px;
@@ -58,8 +58,16 @@ function showToast(message: string, undo: string, id?: string) {
       border: none; background: none; }
     button:hover { text-decoration: underline; }
     @media (prefers-color-scheme: dark) { div { background: #ece6da; color: #1b1915; } }
-  `);
-  root.adoptedStyleSheets = [style];
+  `;
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(css);
+    root.adoptedStyleSheets = [sheet];
+  } catch {
+    const style = document.createElement("style");
+    style.textContent = css;
+    root.append(style);
+  }
   const toast = document.createElement("div");
   toast.setAttribute("role", "status");
   toast.textContent = message;
@@ -107,14 +115,47 @@ async function capture(
   await saveCapture(tab.id, { title: tab.title, url: tab.url ?? info?.pageUrl, selection, linkUrl, srcUrl, label });
 }
 
-async function saveCapture(tabId: number, data: Capture) {
+async function saveCapture(tabId: number, data: Capture, toast = t("savedToFolio")) {
   const id = crypto.randomUUID();
   const note = buildCaptureNote(data, id, new Date().toISOString(), t("image"));
   await saveNote(note);
   recentCaptures.set(id, tabId);
   setTimeout(() => recentCaptures.delete(id), UNDO_WINDOW);
   void notesChanged();
-  await executeInPage(tabId, showToast, [t("savedToFolio"), t("undo"), id]);
+  await executeInPage(tabId, showToast, [toast, t("undo"), id]);
+}
+
+async function handleSelection(
+  message: { type: string; token?: string; selection?: string; thought?: string; fallback?: boolean },
+  sender: Browser.runtime.MessageSender,
+) {
+  if (sender.tab?.id === undefined || !await selectionButtonEnabled()) return;
+  const { id, title, url } = sender.tab;
+  const { type, token, selection, thought } = message;
+  if (type === "claim-thought" || type === "capture-thought") {
+    // Chrome redirects dynamic resource URLs to the canonical extension origin.
+    const page = sender.url?.split("#")[0];
+    if (!sender.frameId || (page !== browser.runtime.getURL("/thought.html")
+      && page !== browser.runtime.getURL("/") + "thought.html")) return;
+    if (type === "claim-thought") {
+      const pending = token && pendingThoughts.get(token);
+      if (!pending || pending.tabId !== id) return;
+      pendingThoughts.delete(token);
+      return pending.selection;
+    }
+    if (typeof thought !== "string") return;
+  } else if (sender.frameId !== 0) return;
+  if (typeof selection !== "string" || !selection.trim()) return;
+  if (type === "prepare-thought") {
+    // Short handoff only. Once claimed, the iframe survives a background restart.
+    const ticket = crypto.randomUUID();
+    pendingThoughts.set(ticket, { tabId: id, selection });
+    setTimeout(() => pendingThoughts.delete(ticket), 2000);
+    return ticket;
+  }
+  await saveCapture(id, { title, url, selection, thought: type === "capture-thought" ? thought : undefined },
+    message.fallback ? t("thoughtFallback") : t("savedToFolio"));
+  return true;
 }
 
 async function undoCapture(id: string, tab: Browser.tabs.Tab) {
@@ -149,18 +190,13 @@ export default defineBackground(() => {
     const active = tab ?? (await browser.tabs.query({ active: true, currentWindow: true }))[0];
     if (active) await capture(active);
   });
-  browser.runtime.onMessage.addListener((message, sender) => {
+  browser.runtime.onMessage.addListener((message, sender, respond) => {
     if (sender.id !== browser.runtime.id || sender.tab?.id === undefined) return;
     if (message?.type === "undo-capture" && typeof message.id === "string") {
       return undoCapture(message.id, sender.tab);
     }
-    if (message?.type !== "capture-selection" && message?.type !== "capture-thought") return;
-    if (sender.frameId !== 0 || typeof message.selection !== "string" || !message.selection.trim()) return;
-    if (message.type === "capture-thought" && typeof message.thought !== "string") return;
-    const { id, title, url } = sender.tab;
-    const thought = message.type === "capture-thought" ? message.thought : undefined;
-    return selectionButtonEnabled().then(enabled => {
-      if (enabled) return saveCapture(id, { title, url, selection: message.selection, thought });
-    });
+    if (!["capture-selection", "prepare-thought", "claim-thought", "capture-thought"].includes(message?.type)) return;
+    void handleSelection(message, sender).then(respond, () => respond(false));
+    return true;
   });
 });
