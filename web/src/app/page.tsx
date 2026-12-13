@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   LOCAL_SCOPE,
   countLocalNotes,
@@ -24,7 +24,7 @@ import {
   normalizeSharedContext,
 } from "@/lib/notes";
 import type { Note, PageContext, SyncState } from "@/lib/types";
-import { RichEditor, type EditorHandle } from "@/lib/editor/RichEditor";
+import { RichEditor } from "@/lib/editor/RichEditor";
 import { renderMarkdown } from "@/lib/markdown";
 import DeviceCodeCard from "./device-code-card";
 import NoteEditor from "./note-editor";
@@ -59,6 +59,7 @@ export default function Home() {
   const locale = lang === "zh" ? "zh-CN" : "en";
   const [notes, setNotes] = useState<Note[]>([]);
   const [content, setContent] = useState("");
+  const [composerFocusKey, requestComposerFocus] = useReducer((key: number) => key + 1, 0);
   const [context, setContext] = useState<PageContext>({});
   const [query, setQuery] = useState("");
   const [tagFilter, setTagFilter] = useState<string | null>(null);
@@ -87,7 +88,6 @@ export default function Home() {
   const [creatingDeviceCode, setCreatingDeviceCode] = useState(false);
   const [message, setMessage] = useState("");
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
-  const composerRef = useRef<EditorHandle>(null);
   const pendingDeleteRef = useRef<{ note: Note; timer: number } | null>(null);
   const commitDeletionRef = useRef<(note: Note) => Promise<void>>(async () => undefined);
   const flushPendingDeleteRef = useRef<() => void>(() => undefined);
@@ -164,7 +164,7 @@ export default function Home() {
       const shared = await consumeSharedContext();
       if (shared) {
         setContext(normalizeSharedContext(shared));
-        window.setTimeout(() => composerRef.current?.focus(), 80);
+        requestComposerFocus();
       }
 
       try {
@@ -380,7 +380,7 @@ export default function Home() {
       void saveNoteDraft().then((changed) => { if (changed) syncInBackground(); });
     }
     setEditor(null);
-    window.setTimeout(() => { if (!editor || editor.kind === "new") composerRef.current?.focus(); }, 0);
+    if (editor?.kind === "new") requestComposerFocus();
   };
 
   function closeEditor(save = true) {
@@ -778,7 +778,7 @@ export default function Home() {
           )}
 
           <RichEditor
-            ref={composerRef}
+            focusKey={composerFocusKey}
             value={content}
             onChange={value => { setContent(value); setSaveState("idle"); }}
             onSubmit={handleSave}

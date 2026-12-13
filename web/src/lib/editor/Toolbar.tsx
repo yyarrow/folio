@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import { useRef, useState } from "react";
 import { safeUrl } from "./inline";
 
 const icons = {
@@ -21,7 +22,8 @@ const icons = {
 };
 
 type Action = keyof typeof icons | "heading1" | "heading2" | "heading3";
-export type Translate = (key: `format${Capitalize<Action>}` | "formatLinkPrompt" | "formatToolbar") => string;
+export type Translate = (key: `format${Capitalize<Action>}`
+  | "formatLinkPrompt" | "formatLinkError" | "formatLinkApply" | "formatLinkCancel" | "formatToolbar") => string;
 
 interface ToolbarProps {
   editor: Editor;
@@ -31,17 +33,64 @@ interface ToolbarProps {
 
 export function Toolbar({ editor, compact, t }: ToolbarProps) {
   const chain = () => editor.chain().focus();
+  const [href, setHref] = useState<string | null>(null);
+  const [invalid, setInvalid] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
 
-  function link() {
-    const old = editor.getAttributes("link").href;
-    const input = window.prompt(t("formatLinkPrompt"), old ?? "https://")?.trim();
-    if (input === undefined) return;
-    if (!input) return chain().extendMarkRange("link").unsetLink().run();
-    if (!safeUrl(input)) return;
-    if (!old && editor.state.selection.empty) {
-      return chain().insertContent({ type: "text", text: input, marks: [{ type: "link", attrs: { href: input } }] }).run();
+  function closeLink() {
+    setHref(null);
+    setInvalid(false);
+  }
+
+  function cancelLink() {
+    closeLink();
+    editor.commands.focus();
+  }
+
+  function applyLink() {
+    const value = input.current!.value.trim();
+    const domain = /^[^\s./:?#@]+(?:\.[^\s./:?#@]+)+(?::\d+)?(?:[/?#]|$)/u;
+    const url = domain.test(value) ? "https://" + value : value;
+    if (!url) {
+      chain().extendMarkRange("link").unsetLink().run();
+    } else if (!safeUrl(url)) {
+      setInvalid(true);
+      input.current!.focus();
+      return;
+    } else if (!href && editor.state.selection.empty) {
+      chain().insertContent({ type: "text", text: url, marks: [{ type: "link", attrs: { href: url } }] }).run();
+    } else {
+      chain().extendMarkRange("link").setLink({ href: url }).run();
     }
-    return chain().extendMarkRange("link").setLink({ href: input }).run();
+    closeLink();
+  }
+
+  const className = compact ? "format-bar compact" : "format-bar";
+  if (href !== null) {
+    return (
+      <div role="toolbar" aria-label={t("formatLink")} className={className + " format-link"}
+        onMouseDown={event => { if (event.target instanceof HTMLButtonElement) event.preventDefault(); }}
+        onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) closeLink(); }}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            cancelLink();
+          } else if (event.key === "Enter" && event.target === input.current) {
+            event.preventDefault();
+            applyLink();
+          }
+        }}>
+        <div>
+          <input ref={input} autoFocus inputMode="url" autoCapitalize="none" spellCheck={false}
+            defaultValue={href} aria-label={t("formatLinkPrompt")} placeholder={t("formatLinkPrompt")}
+            onFocus={event => event.target.select()} aria-invalid={invalid} onInput={() => setInvalid(false)} />
+          {invalid && <span role="alert">{t("formatLinkError")}</span>}
+        </div>
+        <button type="button" aria-label={t("formatLinkApply")} onClick={applyLink}>✓</button>
+        <button type="button" aria-label={t("formatLinkCancel")} onClick={cancelLink}>×</button>
+      </div>
+    );
   }
 
   function button(action: Action, run: () => void, active = editor.isActive(action)) {
@@ -61,12 +110,12 @@ export function Toolbar({ editor, compact, t }: ToolbarProps) {
   }
 
   return (
-    <div role="toolbar" aria-label={t("formatToolbar")} className={compact ? "format-bar compact" : "format-bar"}>
+    <div role="toolbar" aria-label={t("formatToolbar")} className={className}>
       {button("bold", () => chain().toggleBold().run())}
       {button("italic", () => chain().toggleItalic().run())}
       {button("strike", () => chain().toggleStrike().run())}
       {button("highlight", () => chain().toggleHighlight().run())}
-      {button("link", link)}
+      {button("link", () => setHref(editor.getAttributes("link").href ?? ""))}
       {!compact && button("code", () => chain().toggleCode().run())}
       <i />
       {([1, 2, 3] as const).map(level => (!compact || level === 1) &&

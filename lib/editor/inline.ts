@@ -17,6 +17,24 @@ export function safeUrl(raw: string): boolean {
   }
 }
 
+function bareUrlEnd(text: string, from = 0) {
+  let end = from;
+  while (end < text.length && !URL_END.test(text[end]!)) end++;
+  while (end > from && /[.,;:!?)]/.test(text[end - 1]!)) end--;
+  return end;
+}
+
+// Keep balanced URL parentheses readable. An unmatched one can end a link
+// destination too soon or swallow the closing parenthesis.
+function linkTarget(href: string) {
+  let depth = 0;
+  for (const char of href) {
+    if (char === "(") depth++;
+    if (char === ")" && --depth < 0) break;
+  }
+  return depth === 0 ? href : href.replace(/\(/g, "%28").replace(/\)/g, "%29");
+}
+
 function escaped(text: string, pos: number) {
   let start = pos;
   while (text[start - 1] === "\\") start--;
@@ -29,8 +47,12 @@ export function parseInline(text: string, tags = false, active: Mark[] = [], lit
   const out: JSONContent[] = [];
   let plain = 0;
   const flush = (end: number) => {
-    if (plain < end) out.push({ type: "text", text: text.slice(plain, end), marks: active });
+    if (plain >= end) return;
+    const last = out[out.length - 1];
+    if (last?.marks === active) last.text += text.slice(plain, end);
+    else out.push({ type: "text", text: text.slice(plain, end), marks: active });
   };
+  const bodyEnd = literals ? text.trimEnd().length : 0;
   const noLink = active.some(mark => mark.type === "link");
   // Don't rescan the rest of a long note for every unclosed marker.
   const exhausted = new Set<string>();
@@ -42,7 +64,7 @@ export function parseInline(text: string, tags = false, active: Mark[] = [], lit
       const after = text[pos + marker.length];
       if (pos > start && !/\s/.test(before) && !escaped(text, pos)
         && !(marker[0] === "_" && after && WORD.test(after))
-        && !(marker.length === 1 && (before === marker || after === marker))) {
+        && !(marker.length === 1 && ((before === marker && !escaped(text, pos - 1)) || after === marker))) {
         // In **bold *italic*** the first of the three stars closes the italic.
         if (marker === "**" && after === "*" && text.slice(start, pos).includes("*")) return pos + 1;
         return pos;
@@ -80,6 +102,17 @@ export function parseInline(text: string, tags = false, active: Mark[] = [], lit
       continue;
     }
     if ("*_~=".includes(c) && active.length < 8) {
+      // A character at the edge can combine with the closing delimiter.
+      if (literals && active.some(mark => {
+        const delimiter = delimiters[mark.type];
+        if (delimiter?.[0] !== c) return false;
+        if (text[i + 1] === c || i + 1 === bodyEnd) return true;
+        // A spare star in a bold delimiter can start or end italic text.
+        return prev === "*" && c === "*" || delimiter.length === 1 && (!prev || !/\s/.test(prev));
+      })) {
+        literals.add(i++);
+        continue;
+      }
       const marker = text[i + 1] === c ? c + c : c;
       const start = i + marker.length;
       if (marks[marker] && text[start] && !/\s/.test(text[start]!) && !(c === "_" && prev && WORD.test(prev))) {
@@ -124,9 +157,7 @@ export function parseInline(text: string, tags = false, active: Mark[] = [], lit
         }
       }
     } else if (c === "h" && !noLink && !(prev && WORD.test(prev)) && /^https?:\/\//.test(text.slice(i, i + 8))) {
-      let end = i;
-      while (end < text.length && !URL_END.test(text[end]!)) end++;
-      while (end > i && /[.,;:!?)]/.test(text[end - 1]!)) end--;
+      const end = bareUrlEnd(text, i);
       const href = text.slice(i, end);
       if (href.length > 8 && safeUrl(href)) {
         flush(i);
@@ -151,10 +182,10 @@ export function parseInline(text: string, tags = false, active: Mark[] = [], lit
 }
 
 // Escape actual syntax openers, not every occurrence of *, _, #, etc.
-function literal(text: string) {
+function literal(text: string, active: Mark[]) {
   if (!/[\\*_:~`=\[]/.test(text)) return text;
   const positions = new Set<number>();
-  parseInline(text, false, [], positions);
+  parseInline(text, false, active, positions);
   let result = "";
   let from = 0;
   for (const pos of positions) {
@@ -166,7 +197,7 @@ function literal(text: string) {
 
 const delimiters: Record<string, string> = { bold: "**", italic: "*", highlight: "==", strike: "~~" };
 
-export function serializeInline(nodes: JSONContent[]): string {
+export function serializeInline(nodes: JSONContent[], active: Mark[] = []): string {
   // Group a continuous mark across changes to other marks. Start with the
   // longest run so e.g. ==a **bold** word== gets a single pair of ==.
   let result = "";
@@ -192,7 +223,7 @@ export function serializeInline(nodes: JSONContent[]): string {
       }
     }
     if (!outer) {
-      result += literal(text);
+      result += literal(text, active);
       i++;
       continue;
     }
@@ -203,10 +234,13 @@ export function serializeInline(nodes: JSONContent[]): string {
     } else {
       const inner = serializeInline(nodes.slice(i, end).map(n => ({
         ...n, marks: n.marks?.filter(m => m.type !== outer!.type),
-      })));
+      })), [...active, outer]);
       if (outer.type === "link") {
-        const href = outer.attrs?.href;
-        result += inner === href && /^https?:\/\//.test(href) ? href : "[" + inner.replace(/\]/g, "\\]") + "](" + href + ")";
+        const href = linkTarget(outer.attrs!.href);
+        const next = nodes[end];
+        const bare = inner === href && /^https?:\/\//.test(href) && !WORD.test(result.slice(-1))
+          && !next?.marks?.length && bareUrlEnd(href + (next?.text ?? "")) === href.length;
+        result += bare ? href : "[" + inner.replace(/\]/g, "\\]") + "](" + href + ")";
       } else {
         const marker = delimiters[outer.type]!;
         const body = inner.trim();

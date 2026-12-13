@@ -1,5 +1,5 @@
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RichEditor, type EditorHandle } from "./RichEditor";
+import { type FormEvent, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { RichEditor } from "./RichEditor";
 import { renderMarkdown } from "../../lib/markdown";
 import { downloadExport } from "../../lib/export";
 import { t } from "../../lib/i18n";
@@ -64,6 +64,7 @@ function FolioMark() {
 export default function App() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [content, setContent] = useState("");
+  const [composerFocusKey, requestComposerFocus] = useReducer((key: number) => key + 1, 0);
   const [context, setContext] = useState<PageContext>({});
   const [query, setQuery] = useState("");
   const [tagFilter, setTagFilter] = useState<string | null>(null);
@@ -78,7 +79,6 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
   const [deviceCode, setDeviceCode] = useState("");
   const [syncMessage, setSyncMessage] = useState("");
-  const composerRef = useRef<EditorHandle>(null);
   const legacyDraftRef = useRef(false);
   const pendingDeleteRef = useRef<{ note: Note; timer: number } | null>(null);
 
@@ -145,7 +145,7 @@ export default function App() {
       }
       if (cloudConnected) await runSync();
       setReady(true);
-      if (!openedEditor) window.setTimeout(() => composerRef.current?.focus(), 60);
+      if (!openedEditor) requestComposerFocus();
     })();
   }, [refreshContext, refreshNotes, runSync]);
 
@@ -187,7 +187,7 @@ export default function App() {
     setContent("");
     setStatus("idle");
     await refreshContext();
-    composerRef.current?.focus();
+    requestComposerFocus();
   }, [refreshContext]);
 
   async function handleSave() {
@@ -254,7 +254,7 @@ export default function App() {
       });
     }
     setEditor(null);
-    if (!editor || editor.kind === "new") window.setTimeout(() => composerRef.current?.focus(), 0);
+    if (editor?.kind === "new") requestComposerFocus();
   }
 
   useEffect(() => {
@@ -420,8 +420,7 @@ export default function App() {
         )}
 
         <RichEditor
-          ref={composerRef}
-          autoFocus={ready && !editor}
+          focusKey={composerFocusKey}
           value={content}
           onChange={value => { setContent(value); setStatus("idle"); }}
           onSubmit={handleSave}

@@ -2,17 +2,14 @@
 
 import { EditorContent, useEditor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
-import { type ReactNode, type Ref, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { clipboard, extensions } from "./extensions";
 import { parseMarkdown, serializeMarkdown } from "./markdown";
 import { Toolbar, type Translate } from "./Toolbar";
 
-export interface EditorHandle {
-  focus(): void;
-}
+const touchMenu = { placement: "bottom", flip: false } as const;
 
 export interface RichEditorProps {
-  ref?: Ref<EditorHandle>;
   value: string;
   onChange(value: string): void;
   onSubmit?: () => void;
@@ -20,11 +17,12 @@ export interface RichEditorProps {
   label: string;
   t: Translate;
   fullScreen?: boolean;
-  autoFocus?: boolean;
+  // Increment to request focus, including before the lazy editor mounts.
+  focusKey?: number;
   children?: ReactNode;
 }
 
-export function RichEditor({ ref, value, onChange, onSubmit, placeholder, label, t, fullScreen, autoFocus, children }: RichEditorProps) {
+export function RichEditor({ value, onChange, onSubmit, placeholder, label, t, fullScreen, focusKey, children }: RichEditorProps) {
   const [initial] = useState(() => parseMarkdown(value));
   const current = useRef(value);
   const editorProps = useMemo(() => ({
@@ -44,14 +42,11 @@ export function RichEditor({ ref, value, onChange, onSubmit, placeholder, label,
     editorProps,
     enablePasteRules: false,
     content: initial,
-    autofocus: fullScreen || autoFocus ? "end" : false,
     onUpdate({ editor }) {
       current.current = serializeMarkdown(editor.getJSON());
       onChange(current.current);
     },
   });
-
-  useImperativeHandle(ref, () => ({ focus: () => editor?.commands.focus("end") }), [editor]);
 
   // Only replace external changes (restored draft, full-screen edits or reset).
   // Re-parsing our own updates would move the cursor and disrupt IME input.
@@ -61,10 +56,19 @@ export function RichEditor({ ref, value, onChange, onSubmit, placeholder, label,
     editor.chain().setMeta("addToHistory", false).setContent(parseMarkdown(value), { emitUpdate: false }).run();
   }, [editor, value]);
 
+  const request = fullScreen ? 1 : focusKey;
+  const lastRequest = useRef(0);
+  useEffect(() => {
+    if (!editor || !request || request === lastRequest.current) return;
+    lastRequest.current = request;
+    editor.commands.focus("end");
+  }, [editor, request]);
+
   return (
     <>
       {editor && (fullScreen ? <Toolbar editor={editor} t={t} /> : (
-        <BubbleMenu editor={editor} appendTo={document.body} updateDelay={80} className="format-bubble">
+        <BubbleMenu editor={editor} appendTo={document.body} updateDelay={80} className="format-bubble"
+          options={matchMedia("(pointer: coarse)").matches ? touchMenu : undefined}>
           <Toolbar compact editor={editor} t={t} />
         </BubbleMenu>
       ))}

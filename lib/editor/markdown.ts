@@ -156,7 +156,7 @@ export function serializeMarkdown(node: JSONContent): string {
     case "paragraph":
       return serializeInline(children).split("\n").map(escapeBlock).join("\n");
     case "heading":
-      return "#".repeat(node.attrs!.level) + " " + serializeInline(children);
+      return "#".repeat(node.attrs!.level) + " " + serializeInline(children).replace(/\n/g, " ");
     case "horizontalRule":
       return "---";
     case "codeBlock": {

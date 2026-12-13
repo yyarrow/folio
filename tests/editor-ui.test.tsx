@@ -1,0 +1,106 @@
+// @vitest-environment happy-dom
+import type { Editor } from "@tiptap/core";
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import NoteEditor from "../entrypoints/sidepanel/NoteEditor";
+import { RichEditor } from "../lib/editor/RichEditor";
+
+vi.mock("../lib/i18n", () => ({ t: (key: string) => key }));
+// Test the placement passed to Floating UI without depending on DOM geometry.
+vi.mock("@tiptap/react/menus", () => ({
+  BubbleMenu: ({ children, options }: { children: ReactNode; options?: { placement: string } }) =>
+    <div data-placement={options?.placement ?? "top"}>{children}</div>,
+}));
+
+let root: Root;
+let host: HTMLDivElement;
+const props = { value: "draft", placeholder: "Write", label: "Note", t: (key: string) => key, onChange: vi.fn() };
+const editor = () => host.querySelector<HTMLElement & { editor: Editor }>(".tiptap")!.editor;
+const frame = () => act(async () => { await new Promise(requestAnimationFrame); });
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+});
+
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+test("focus follows readiness and moves to the end of the restored draft", async () => {
+  act(() => root.render(<RichEditor {...props} />));
+  await frame();
+  expect(editor().isFocused).toBe(false);
+  act(() => root.render(<RichEditor {...props} focusKey={1} value="restored" />));
+  await frame();
+  expect(document.activeElement).toBe(editor().view.dom);
+  expect(editor().state.selection.$from.parentOffset).toBe("restored".length);
+  expect(props.onChange).not.toHaveBeenCalled();
+});
+
+test("a queued focus request runs once, even across unrelated renders", async () => {
+  act(() => root.render(<RichEditor {...props} focusKey={1} />));
+  await frame();
+  expect(document.activeElement).toBe(editor().view.dom);
+  const other = document.body.appendChild(document.createElement("button"));
+  act(() => other.focus());
+  act(() => root.render(<RichEditor {...props} focusKey={1} label="Another label" />));
+  await frame();
+  expect(document.activeElement).toBe(other);
+  act(() => root.render(<RichEditor {...props} focusKey={2} />));
+  await frame();
+  expect(document.activeElement).toBe(editor().view.dom);
+  other.remove();
+});
+
+test.each([true, false])("bubble respects coarse pointer = %s", coarse => {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" && coarse }));
+  act(() => root.render(<RichEditor {...props} />));
+  expect(host.querySelector("[data-placement]")?.getAttribute("data-placement")).toBe(coarse ? "bottom" : "top");
+});
+
+function openLink() {
+  act(() => host.querySelector<HTMLButtonElement>('button[aria-label="formatLink"]')!.click());
+  return host.querySelector<HTMLInputElement>(".format-bar input")!;
+}
+
+function key(input: HTMLInputElement, key: string) {
+  act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
+}
+
+test("the selection menu validates a URL, adds HTTPS and keeps the selected text", () => {
+  act(() => root.render(<RichEditor {...props} />));
+  act(() => { editor().commands.setTextSelection({ from: 1, to: 6 }); });
+  const input = openLink();
+  expect(document.activeElement).toBe(input);
+  input.value = "javascript:alert(1)";
+  key(input, "Enter");
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe("formatLinkError");
+  expect(props.onChange).not.toHaveBeenCalled();
+  input.value = "github.com/foo";
+  key(input, "Enter");
+  expect(props.onChange).toHaveBeenCalledWith("[draft](https://github.com/foo)");
+});
+
+test("Escape cancels only the link field, and an empty value unlinks", async () => {
+  const close = vi.fn();
+  act(() => root.render(<NoteEditor {...props} heading="Edit" value="[draft](https://example.com)" onClose={close} />));
+  await frame();
+  act(() => { editor().commands.setTextSelection(3); });
+  const input = openLink();
+  expect(input.value).toBe("https://example.com");
+  input.value = "example.net";
+  key(input, "Escape");
+  expect(close).not.toHaveBeenCalled();
+  expect(props.onChange).not.toHaveBeenCalled();
+  const again = openLink();
+  expect(again.value).toBe("https://example.com");
+  again.value = "";
+  key(again, "Enter");
+  expect(props.onChange).toHaveBeenCalledWith("draft");
+});

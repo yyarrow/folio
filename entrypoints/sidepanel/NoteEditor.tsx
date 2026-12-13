@@ -43,7 +43,7 @@ export default function NoteEditor({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing) return;
+      if (event.isComposing || (event.target instanceof Element && event.target.closest(".format-link"))) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
