@@ -3,6 +3,7 @@ import { RichEditor } from "./RichEditor";
 import { useNoteDraft } from "../../lib/editor/useNoteDraft";
 import { renderMarkdown } from "../../lib/markdown";
 import { readSelection } from "../../lib/capture";
+import { selectionButtonEnabled, setSelectionButtonEnabled, watchSelectionButton } from "../../lib/selection-button";
 import { downloadExport } from "../../lib/export";
 import { t } from "../../lib/i18n";
 import { listNotes, removeNote, saveNote } from "../../lib/db";
@@ -44,6 +45,42 @@ function FolioMark() {
       <path d="M8 5.5h12a4 4 0 0 1 4 4v17H11a3 3 0 0 1-3-3v-18Z" />
       <path d="M11 5.5v16.8c0 1.7-3 1.7-3 0M14.5 11h5M14.5 15h5M14.5 19h3.5" />
     </svg>
+  );
+}
+
+function SelectionButtonToggle() {
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  const [pending, setPending] = useState(false);
+
+  useEffect(() => {
+    void selectionButtonEnabled().then(setEnabled);
+    return watchSelectionButton(setEnabled);
+  }, []);
+
+  async function toggle() {
+    setPending(true);
+    try {
+      await setSelectionButtonEnabled(!enabled);
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <button
+      className="selection-toggle"
+      role="switch"
+      aria-checked={!!enabled}
+      aria-label={t("selectionButton")}
+      aria-describedby="selection-access"
+      disabled={pending || enabled === null}
+      onClick={toggle}
+    >
+      {t("selectionButton")}
+      <small id="selection-access">{t("selectionButtonAccess")}</small>
+    </button>
   );
 }
 
@@ -352,6 +389,8 @@ export default function App() {
                   <a className="connect-help" href={CONNECT_PAGE_URL} target="_blank" rel="noreferrer">{t("getDeviceCode")}</a>
                 </form>
               )}
+              <div className="menu-divider" />
+              <SelectionButtonToggle />
               <div className="menu-divider" />
               <button onClick={() => { downloadExport(notes, "markdown"); setShowMenu(false); }}>{t("exportMarkdown")}</button>
               <button onClick={() => { downloadExport(notes, "json"); setShowMenu(false); }}>{t("exportJson")}</button>

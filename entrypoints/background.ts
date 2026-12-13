@@ -1,6 +1,7 @@
-import { buildCaptureNote, executeInPage, readSelection } from "../lib/capture";
+import { buildCaptureNote, type Capture, executeInPage, readSelection } from "../lib/capture";
 import { removeNote, saveNote } from "../lib/db";
 import { t } from "../lib/i18n";
+import { selectionButtonEnabled, setupSelectionButton } from "../lib/selection-button";
 import { syncCloud } from "../lib/sync";
 
 const MENU_ID = "save-to-folio";
@@ -47,8 +48,8 @@ function showToast(message: string, undo: string, id?: string) {
   const host = document.createElement("div");
   host.dataset.folioToast = "";
   const root = host.attachShadow({ mode: "closed" });
-  const style = document.createElement("style");
-  style.textContent = `
+  const style = new CSSStyleSheet();
+  style.replaceSync(`
     :host { all: initial !important; position: fixed !important; right: 18px !important;
       bottom: 18px !important; z-index: 2147483647 !important; }
     div { background: #302d27; color: #fffdf8; padding: 12px 18px; border-radius: 999px;
@@ -57,7 +58,8 @@ function showToast(message: string, undo: string, id?: string) {
       border: none; background: none; }
     button:hover { text-decoration: underline; }
     @media (prefers-color-scheme: dark) { div { background: #ece6da; color: #1b1915; } }
-  `;
+  `);
+  root.adoptedStyleSheets = [style];
   const toast = document.createElement("div");
   toast.setAttribute("role", "status");
   toast.textContent = message;
@@ -71,7 +73,7 @@ function showToast(message: string, undo: string, id?: string) {
     };
     toast.append(" · ", button);
   }
-  root.append(style, toast);
+  root.append(toast);
   document.documentElement.append(host);
   window.setTimeout(() => host.remove(), 4000);
 }
@@ -102,16 +104,17 @@ async function capture(
   } else if (target && !label && !/^data:/i.test(target)) {
     label = await executeInPage(tab.id, targetLabel, [target, Boolean(srcUrl)], info.frameId);
   }
+  await saveCapture(tab.id, { title: tab.title, url: tab.url ?? info?.pageUrl, selection, linkUrl, srcUrl, label });
+}
+
+async function saveCapture(tabId: number, data: Capture) {
   const id = crypto.randomUUID();
-  const note = buildCaptureNote(
-    { title: tab.title, url: tab.url ?? info?.pageUrl, selection, linkUrl, srcUrl, label },
-    id, new Date().toISOString(), t("image"),
-  );
+  const note = buildCaptureNote(data, id, new Date().toISOString(), t("image"));
   await saveNote(note);
-  recentCaptures.set(id, tab.id);
+  recentCaptures.set(id, tabId);
   setTimeout(() => recentCaptures.delete(id), UNDO_WINDOW);
   void notesChanged();
-  await executeInPage(tab.id, showToast, [t("savedToFolio"), t("undo"), id]);
+  await executeInPage(tabId, showToast, [t("savedToFolio"), t("undo"), id]);
 }
 
 async function undoCapture(id: string, tab: Browser.tabs.Tab) {
@@ -137,6 +140,7 @@ export default defineBackground(() => {
 
   browser.runtime.onInstalled.addListener(registerMenu);
   void registerMenu();
+  void setupSelectionButton();
   browser.contextMenus.onClicked.addListener((info, tab) => {
     if (info.menuItemId === MENU_ID && tab) void capture(tab, info);
   });
@@ -146,8 +150,17 @@ export default defineBackground(() => {
     if (active) await capture(active);
   });
   browser.runtime.onMessage.addListener((message, sender) => {
-    if (message?.type !== "undo-capture" || typeof message.id !== "string") return;
     if (sender.id !== browser.runtime.id || sender.tab?.id === undefined) return;
-    return undoCapture(message.id, sender.tab);
+    if (message?.type === "undo-capture" && typeof message.id === "string") {
+      return undoCapture(message.id, sender.tab);
+    }
+    if (message?.type !== "capture-selection" && message?.type !== "capture-thought") return;
+    if (sender.frameId !== 0 || typeof message.selection !== "string" || !message.selection.trim()) return;
+    if (message.type === "capture-thought" && typeof message.thought !== "string") return;
+    const { id, title, url } = sender.tab;
+    const thought = message.type === "capture-thought" ? message.thought : undefined;
+    return selectionButtonEnabled().then(enabled => {
+      if (enabled) return saveCapture(id, { title, url, selection: message.selection, thought });
+    });
   });
 });
