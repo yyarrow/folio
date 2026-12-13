@@ -55,9 +55,32 @@ describe("selectionToMarkdown", () => {
       .toBe("```\nif (x) {\n  run();\n\n  next();\n}\n```");
   });
 
+  it("pads inline code and uses a delimiter longer than any internal backticks", () => {
+    expect(select("<p>Use <code>`one` and ``two``</code>.</p>"))
+      .toBe("Use ``` `one` and ``two`` ```.");
+    expect(select("<code>x`y</code>")).toBe("`` x`y ``");
+  });
+
+  it("keeps embedded fences inside a longer code fence", () => {
+    expect(select("<pre><code>```js\nx\n```\n````</code></pre>"))
+      .toBe("`````\n```js\nx\n```\n````\n`````");
+  });
+
   it("retains ordered numbering and indents nested lists", () => {
     expect(select('<ol start="3"><li>First<ul><li>Child</li><li>More</li></ul></li><li>Last</li></ol>'))
       .toBe("3. First\n   - Child\n   - More\n4. Last");
+  });
+
+  it.each(["bad", "Infinity", "1e999"])("defaults a non-finite list start of %s to one", (start) => {
+    expect(select(`<ol start="${start}"><li>One</li><li>Two</li></ol>`)).toBe("1. One\n2. Two");
+  });
+
+  it("separates header and body cells with pipes and rows with single newlines", () => {
+    expect(select(`<p>Results</p><table>
+      <thead><tr><th>Name</th><th>Value</th></tr></thead>
+      <tbody><tr><td>苹果</td><td><b>3</b></td></tr>
+      <tr><td>Orange<br>juice</td><td>5</td></tr></tbody>
+    </table><p>End</p>`)).toBe("Results\n\nName | Value\n苹果 | **3**\nOrange juice | 5\n\nEnd");
   });
 
   it("quotes every line including paragraph breaks", () => {
@@ -75,6 +98,29 @@ describe("selectionToMarkdown", () => {
     document.head.innerHTML = '<base href="https://example.org/docs/v1/">';
     expect(select('<a href="../post">Post</a> <a href="mailto:a@example.org">Mail</a>'))
       .toBe("[Post](https://example.org/docs/post) [Mail](mailto:a@example.org)");
+  });
+
+  it("escapes both brackets in Markdown and renders the original link label", () => {
+    const markdown = select('<a href="https://example.org/guide">Read [v2]</a>');
+    expect(markdown).toBe("[Read \\[v2\\]](https://example.org/guide)");
+    const preview = document.createElement("div");
+    preview.innerHTML = renderToStaticMarkup(renderMarkdown(markdown));
+    expect(preview.textContent).toBe("Read [v2]");
+    expect(preview.querySelector("a")?.href).toBe("https://example.org/guide");
+  });
+
+  it("flattens multi-block links without including heading markers or hidden text", () => {
+    expect(select(`<a href="https://example.org/story">
+      <h2>Title</h2><p>Summary<br>here<span hidden>secret</span></p>
+    </a>`)).toBe("[Title Summary here](https://example.org/story)");
+  });
+
+  it("keeps partial selections inside a linked heading on one line", () => {
+    expect(select('<a href="https://example.org/story"><h3>Title</h3><p>Summary</p></a>', (range) => {
+      const text = document.querySelector("h3")!.firstChild!;
+      range.setStart(text, 1);
+      range.setEnd(text, 4);
+    })).toBe("[itl](https://example.org/story)");
   });
 
   it("drops unsafe and invalid link targets but keeps their text", () => {
@@ -167,6 +213,24 @@ describe("buildCaptureNote", () => {
     const srcUrl = "https://example.org/cat.png?w=200";
     expect(build({ srcUrl, label: "猫", linkUrl: page.url }).content).toBe(`[图片: 猫](${srcUrl})`);
     expect(build({ srcUrl }).content).toBe(`[图片: cat.png](${srcUrl})`);
+  });
+
+  it("escapes brackets in link and image labels", () => {
+    expect(build({ linkUrl: page.url, label: "[Docs] guide" }).content)
+      .toBe(`[\\[Docs\\] guide](${page.url})`);
+    expect(build({ srcUrl: page.url, label: "猫 [1]" }).content)
+      .toBe(`[图片: 猫 \\[1\\]](${page.url})`);
+  });
+
+  it("decodes localized image filenames before escaping their brackets", () => {
+    const srcUrl = "https://example.org/%E7%8C%AB%20%5B1%5D.png?w=123";
+    expect(build({ srcUrl }).content).toBe(`[图片: 猫 \\[1\\].png](${srcUrl})`);
+  });
+
+  it("guards invalid filename encodings and malformed image URLs", () => {
+    const srcUrl = "https://example.org/cat%XX.png";
+    expect(build({ srcUrl }).content).toBe(`[图片: cat%XX.png](${srcUrl})`);
+    expect(build({ srcUrl: "https://[" }).content).toBe("[图片](https://[)");
   });
 
   it("saves only the page for an inline image, including inside a link", () => {

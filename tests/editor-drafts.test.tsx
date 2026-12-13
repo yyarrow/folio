@@ -65,6 +65,25 @@ test("unmodified open notes follow refresh without autosaving or flushing a stal
   expect(saveNote).not.toHaveBeenCalled();
 });
 
+test("clearing a bookmark comment keeps the URL and restores the bookmark card", async () => {
+  const bookmark = { ...original, url: "https://example.org/story", title: "Story" };
+  vi.mocked(listNotes).mockResolvedValue([bookmark]);
+  await act(async () => { window.dispatchEvent(new Event("online")); });
+  await click(".note-actions button");
+  edit(".editor-sheet", "");
+  vi.mocked(listNotes).mockResolvedValue([{ ...bookmark, content: "" }]);
+  await click(".editor-close");
+  expect(saveNote).toHaveBeenCalledWith(expect.objectContaining({ url: bookmark.url, content: "" }));
+  expect(host.querySelector(".bookmark-title")?.textContent).toBe("Story");
+});
+
+test("clearing a note without a selection or URL still prevents an empty save", async () => {
+  await click(".note-actions button");
+  edit(".editor-sheet", "  ");
+  await click(".editor-close");
+  expect(saveNote).not.toHaveBeenCalled();
+});
+
 test("local edits survive refresh, then follow remote changes again after save", async () => {
   await click(".note-actions button");
   edit(".editor-sheet", "local edit");

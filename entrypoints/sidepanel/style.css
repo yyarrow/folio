@@ -121,12 +121,13 @@ button:not(:disabled):active { transform: scale(.97); }
 .composer-heading { display: flex; justify-content: space-between; align-items: center; padding: 14px 15px 4px; color: var(--text-3); font-size: var(--fs-2xs); font-weight: var(--fw-semibold); text-transform: uppercase; letter-spacing: 0.095em; }
 .text-button { border: 0; background: transparent; color: var(--accent); font-size: var(--fs-2xs); text-transform: none; letter-spacing: normal; cursor: pointer; }
 .context-card { margin: 8px 12px 0; overflow: hidden; border: 1px solid var(--hairline); border-radius: var(--radius-lg); background: var(--surface-muted); }
-.context-card > blockquote { margin: 0; max-height: 104px; overflow: auto; padding: 10px 12px; border-bottom: 1px solid var(--hairline); color: var(--text-2); font-family: var(--font-serif); font-size: var(--fs-xs); line-height: 1.55; white-space: pre-wrap; }
+.context-card > blockquote { margin: 0; max-height: 104px; overflow: auto; padding: 10px 12px; border-bottom: 1px solid var(--hairline); color: var(--text-2); font-family: var(--font-serif); font-size: var(--fs-xs); line-height: 1.55; }
 .context-card > a { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 0 5px; align-items: center; padding: 8px 10px; color: var(--text-2); text-decoration: none; }
-.context-card a > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); font-weight: var(--fw-semibold); }
-.context-card a small { grid-column: 2; overflow: hidden; color: var(--text-3); font-size: var(--fs-2xs); text-overflow: ellipsis; white-space: nowrap; }
+.context-card > a > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); font-weight: var(--fw-semibold); }
+.context-card > a small { grid-column: 2; overflow: hidden; color: var(--text-3); font-size: var(--fs-2xs); text-overflow: ellipsis; white-space: nowrap; }
 .source-dot { grid-row: 1 / span 2; color: var(--accent); }
-.composer .note-md { display: block; width: 100%; min-height: 124px; max-height: 55vh; overflow-y: auto; border: 0; outline: 0; padding: 15px; background: transparent; color: var(--text); font-family: var(--font-serif); font-size: var(--fs-lg); font-optical-sizing: auto; line-height: 1.7; }
+.composer > .note-md.hint,
+.composer .rich-editor .note-md { display: block; width: 100%; min-height: 124px; max-height: 55vh; overflow-y: auto; border: 0; outline: 0; padding: 15px; background: transparent; color: var(--text); font-family: var(--font-serif); font-size: var(--fs-lg); font-optical-sizing: auto; line-height: 1.7; }
 .composer-footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 52px; padding: 8px 11px 10px 15px; border-top: 1px solid var(--hairline); }
 .tag-preview { display: flex; min-width: 0; gap: 5px; overflow: hidden; color: var(--accent); font-size: var(--fs-2xs); }
 .tag-preview > span:not(.hint) { padding: 3px 5px; border-radius: var(--radius-xs); background: var(--accent-soft); white-space: nowrap; }
@@ -323,7 +324,22 @@ button:not(:disabled):active { transform: scale(.97); }
   .note-md input[type="checkbox"] { width: 20px; height: 20px; }
 }
 
-.note-body > blockquote { display: -webkit-box; margin: 8px 0 0; overflow: hidden; border-left: 2px solid var(--accent-line); padding-left: 9px; color: var(--text-3); font-family: var(--font-serif); font-size: var(--fs-sm); line-height: 1.6; white-space: pre-wrap; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.bookmark-title { color: var(--accent); font-weight: var(--fw-semibold); }
+blockquote.note-md .md-h { font-size: 1.08em; }
+blockquote.note-md pre { padding: .4em .6em; font-size: .92em; }
+blockquote.note-md ol { padding-left: 1.7em; }
+.note-body > blockquote {
+  --preview-height: 6.4em;
+  max-height: var(--preview-height);
+  margin: 8px 0 0;
+  overflow: hidden;
+  mask-image: linear-gradient(black calc(var(--preview-height) - .8em), transparent var(--preview-height));
+  border-left: 2px solid var(--accent-line);
+  padding-left: 9px;
+  color: var(--text-3);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
 .note-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
 .note-tags button {
   border: 0;
@@ -513,6 +529,7 @@ button:not(:disabled):active { transform: scale(.97); }
 }
 .editor-context > blockquote {
   margin: 0;
+  min-width: 0;
   color: var(--text-3);
   font-family: var(--font-serif);
   font-size: var(--fs-md);
@@ -527,7 +544,7 @@ button:not(:disabled):active { transform: scale(.97); }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.editor-body .note-md {
+.editor-body .rich-editor .note-md {
   flex: 1;
   width: 100%;
   min-height: 50vh;

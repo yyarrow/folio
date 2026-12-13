@@ -23,7 +23,9 @@ function targetLabel(url: string, image: boolean): string {
 declare const chrome: typeof browser;
 
 function showToast(message: string, undo: string, id?: string) {
+  document.querySelector(":root > div[data-folio-toast]")?.remove();
   const host = document.createElement("div");
+  host.dataset.folioToast = "";
   const root = host.attachShadow({ mode: "closed" });
   const style = document.createElement("style");
   style.textContent = `
@@ -94,7 +96,8 @@ export default defineBackground(() => {
     void browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
   }
 
-  browser.runtime.onInstalled.addListener(() => {
+  browser.runtime.onInstalled.addListener(async () => {
+    await browser.contextMenus.removeAll();
     browser.contextMenus.create({
       id: MENU_ID,
       title: t("saveToFolio"),

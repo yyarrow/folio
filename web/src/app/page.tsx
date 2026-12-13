@@ -800,6 +800,9 @@ export default function Home() {
                   }}
                 >
                   {note.content && <div className="note-md">{renderMarkdown(note.content, { onTagClick: setTagFilter })}</div>}
+                  {!note.content && !note.selection && note.url && (
+                    <div className="note-md bookmark-title">{note.title || displayDomain(note.url)}</div>
+                  )}
                   {note.selection && <blockquote className="note-md">{renderMarkdown(note.selection)}</blockquote>}
                   {note.tags.length > 0 && <div className="note-tags">{note.tags.map((tag) => (
                     <button type="button" key={tag} onClick={(event) => { event.stopPropagation(); setTagFilter(tag); }}>#{tag}</button>

@@ -11,11 +11,11 @@ export function selectionToMarkdown(): string {
   if (!selection.rangeCount || selection.isCollapsed) return plain();
 
   const range = selection.getRangeAt(0);
-  const block = /^(ARTICLE|ASIDE|BLOCKQUOTE|BODY|DIV|FIGCAPTION|FIGURE|FOOTER|H[1-6]|HEADER|MAIN|NAV|OL|P|PRE|SECTION|TR|UL)$/;
+  const block = /^(ARTICLE|ASIDE|BLOCKQUOTE|BODY|DIV|FIGCAPTION|FIGURE|FOOTER|H[1-6]|HEADER|MAIN|NAV|OL|P|PRE|SECTION|TABLE|TBODY|TFOOT|THEAD|TR|UL)$/;
   // Traverse the live range so partially selected marks and CSS visibility survive.
   let root = range.commonAncestorContainer;
   while (root.parentElement && !block.test(root.nodeName)) root = root.parentElement;
-  if (root instanceof Element) root = root.closest("blockquote, ol, ul, pre") ?? root;
+  if (root instanceof Element) root = root.closest("a[href], blockquote, ol, ul, pre") ?? root;
 
   function render(node: Node, literal = false): string {
     if (!range.intersectsNode(node)) return "";
@@ -33,8 +33,15 @@ export function selectionToMarkdown(): string {
 
     const tag = node.tagName;
     if (tag === "BR") return "\n";
+    if (!literal && tag === "TR") {
+      return Array.from(node.children)
+        .filter((cell) => cell.matches("td, th") && range.intersectsNode(cell))
+        .map((cell) => render(cell).trim().replace(/\s*\n\s*/g, " "))
+        .join(" | ");
+    }
     if (!literal && (tag === "UL" || tag === "OL")) {
-      const start = Number(node.getAttribute("start") ?? 1);
+      let start = Number(node.getAttribute("start")?.trim() || 1);
+      if (!Number.isFinite(start)) start = 1;
       const items: string[] = [];
       for (const [index, child] of Array.from(node.children).entries()) {
         const item = render(child).trim();
@@ -58,7 +65,7 @@ export function selectionToMarkdown(): string {
       const isBlock = block.test(child.nodeName);
       if (isBlock || afterBlock) {
         if (!part.trim()) continue;
-        const gap = tag === "LI" ? "\n" : "\n\n";
+        const gap = tag === "LI" || tag === "TABLE" || child.nodeName === "TR" ? "\n" : "\n\n";
         value = value.trimEnd();
         value += (value ? gap : "") + part.trimStart();
       } else if (part === "\n") {
@@ -71,13 +78,19 @@ export function selectionToMarkdown(): string {
     if (literal) return value;
     const text = value.trim();
     if (!text) return value;
-    if (tag === "PRE") return "```\n" + value.replace(/\n$/, "") + "\n```";
-    if (tag === "CODE") return "`" + value + "`";
+    if (tag === "PRE" || tag === "CODE") {
+      let width = tag === "PRE" ? 3 : 1;
+      for (const run of value.matchAll(/`+/g)) width = Math.max(width, run[0].length + 1);
+      const fence = "`".repeat(width);
+      if (tag === "PRE") return fence + "\n" + value.replace(/\n$/, "") + "\n" + fence;
+      const pad = width > 1 || (value.startsWith(" ") && value.endsWith(" ")) ? " " : "";
+      return fence + pad + value + pad + fence;
+    }
     if (/^H[1-6]$/.test(tag)) return "#".repeat(Number(tag[1])) + " " + text;
     if (tag === "BLOCKQUOTE") return text.replace(/^/gm, "> ");
 
-    const wrap = (start: string, end = start) =>
-      (value.startsWith(" ") ? " " : "") + start + text + end + (value.endsWith(" ") ? " " : "");
+    const wrap = (start: string, end = start, content = text) =>
+      (value.startsWith(" ") ? " " : "") + start + content + end + (value.endsWith(" ") ? " " : "");
     // Keep nested emphasis delimiters distinct at a shared boundary.
     if (tag === "B" || tag === "STRONG") return wrap(text.endsWith("*") ? "__" : "**");
     if (tag === "I" || tag === "EM") return wrap(text.startsWith("**") || text.endsWith("**") ? "_" : "*");
@@ -87,7 +100,8 @@ export function selectionToMarkdown(): string {
         const url = new URL(node.getAttribute("href")!, document.baseURI);
         if (["http:", "https:", "mailto:"].includes(url.protocol)) {
           const href = url.href.replaceAll("(", "%28").replaceAll(")", "%29");
-          return wrap("[", "](" + href + ")");
+          const label = text.replace(/^#{1,6} +/gm, "").replace(/\s+/g, " ").replace(/[\[\]]/g, "\\$&");
+          return wrap("[", "](" + href + ")", label);
         }
       } catch {
         // Malformed destinations still have readable link text.
@@ -134,12 +148,21 @@ export function buildCaptureNote(
   id: string, now: string, imageLabel: string,
 ): Note {
   const selected = selection?.trim().slice(0, MAX_SELECTION_LENGTH) || undefined;
-  const link = (text: string, href: string) =>
-    `[${text}](${href.replaceAll("(", "%28").replaceAll(")", "%29")})`;
+  const link = (text: string, href: string) => {
+    const escaped = text.replace(/\s+/g, " ").replace(/[\[\]]/g, "\\$&");
+    return `[${escaped}](${href.replaceAll("(", "%28").replaceAll(")", "%29")})`;
+  };
   let content = "";
   if (!selected && srcUrl && /^https?:/i.test(srcUrl)) {
-    const filename = new URL(srcUrl).pathname.split("/").pop();
-    const name = label?.trim() || filename;
+    let name = label?.trim();
+    if (!name) {
+      try {
+        name = new URL(srcUrl).pathname.split("/").pop();
+        if (name) name = decodeURIComponent(name);
+      } catch {
+        // Keep a malformed filename as-is, or just the image label if the URL is invalid.
+      }
+    }
     content = link(name ? imageLabel + ": " + name : imageLabel, srcUrl);
   } else if (!selected && !srcUrl && linkUrl && /^(https?|mailto):/i.test(linkUrl)) {
     content = label?.trim() ? link(label.trim(), linkUrl) : linkUrl;
