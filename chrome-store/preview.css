@@ -1,0 +1,33 @@
+/* Render after bun install in light mode at 1280×800, device scale factor 1. */
+@import "../node_modules/@fontsource-variable/inter/wght.css";
+@import "../node_modules/@fontsource-variable/newsreader/opsz.css";
+@import "../entrypoints/sidepanel/tokens.css";
+@import "../entrypoints/sidepanel/style.css";
+
+:root:lang(en) [lang="zh-CN"], :root:lang(zh) [lang="en"] { display: none; }
+html, body { width: 1280px; height: 800px; min-height: 0; overflow: hidden; }
+body {
+  background:
+    radial-gradient(circle at 88% -10%, rgba(190, 155, 82, .22), transparent 31%),
+    linear-gradient(150deg, #f8f5ee, #eee8dc);
+}
+.canvas { display: grid; grid-template-rows: 40px 82px 1fr; gap: 16px; height: 100%; padding: 24px 48px 32px; }
+.masthead { display: flex; align-items: center; justify-content: space-between; }
+.brand { display: flex; align-items: center; gap: 11px; color: #2d2922; font: 600 22px/1 Georgia, "Noto Serif", serif; }
+.mark { width: 35px; height: 35px; fill: #efe3c9; stroke: #5f4c25; stroke-width: 1.55; stroke-linecap: round; stroke-linejoin: round; }
+.eyebrow { color: #9a7937; font-size: 11px; font-weight: 750; letter-spacing: .13em; text-transform: uppercase; }
+.intro { display: flex; align-items: end; justify-content: space-between; gap: 24px; }
+.intro h1 { margin: 0 0 8px; color: #27231d; font: 500 42px/1.1 Georgia, "Noto Serif", "Songti SC", serif; letter-spacing: -.025em; }
+.intro p { margin: 0; color: #6a6358; font-size: 16px; line-height: 1.55; }
+.feature-list { display: flex; flex: none; gap: 8px; margin-bottom: 2px; }
+.feature-list span { border: 1px solid rgba(112, 87, 43, .14); border-radius: 999px; padding: 7px 12px; background: rgba(255, 253, 248, .72); color: #7a6846; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.product-window {
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid rgba(74, 63, 43, .16);
+  border-radius: 20px;
+  background: #fffdf8;
+  box-shadow: 0 22px 55px rgba(61, 49, 28, .17);
+}
+.editor-sheet, .note-card { animation: none; }
+.rich-editor .note-md { white-space: normal; }

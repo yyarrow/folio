@@ -134,6 +134,10 @@ Core functionality does not require an account:
 ## Assets
 
 - Extension icon: bundled `icons/128.png`
-- English screenshot: `chrome-store/assets/screenshot-en-1280x800.png`
-- Simplified Chinese screenshot: `chrome-store/assets/screenshot-zh-CN-1280x800.png`
+- English
+  - Capture and side panel — `chrome-store/assets/screenshot-en-1280x800.png`
+  - Full-screen editor — `chrome-store/assets/screenshot-editor-en-1280x800.png`
+- Simplified Chinese
+  - Capture and side panel — `chrome-store/assets/screenshot-zh-CN-1280x800.png`
+  - Full-screen editor — `chrome-store/assets/screenshot-editor-zh-CN-1280x800.png`
 - Small promotional tile: `chrome-store/assets/promo-small-440x280.png`
