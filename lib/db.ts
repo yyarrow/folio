@@ -40,14 +40,19 @@ export async function saveNote(note: Note): Promise<void> {
   ]);
 }
 
-export async function removeNote(id: string): Promise<void> {
+export async function removeNote(id: string, canRemove?: (note: Note) => boolean): Promise<boolean> {
   const db = await database;
   const transaction = db.transaction(["notes", "deletions"], "readwrite");
+  if (canRemove) {
+    const note = await transaction.objectStore("notes").get(id);
+    if (!note || !canRemove(note)) return false;
+  }
   await Promise.all([
     transaction.objectStore("notes").delete(id),
     transaction.objectStore("deletions").put({ id, deletedAt: new Date().toISOString() }),
     transaction.done,
   ]);
+  return true;
 }
 
 export async function getSyncState(

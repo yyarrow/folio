@@ -1,5 +1,5 @@
 import { applySyncState, getSyncState } from "./db";
-import type { SyncState } from "./types";
+import type { Note, SyncState } from "./types";
 
 const SETTINGS_KEY = "cloud-sync-settings";
 const LAST_USER_KEY = "cloud-sync-last-user";
@@ -26,10 +26,20 @@ async function readSettings(): Promise<CloudSyncSettings | null> {
 }
 
 async function requestSync(deviceToken: string, snapshot: SyncState): Promise<SyncState> {
-  // The cloud only accepts HTTP(S) sources. Keep browser-internal bookmarks local.
-  const localPages = new Set(snapshot.notes.filter((note) =>
-    !note.content && !note.selection && !/^https?:/i.test(note.url ?? "")));
-  const notes = snapshot.notes.filter((note) => !localPages.has(note));
+  // The cloud only accepts HTTP(S) sources. Keep local paths on this device.
+  const localPages: Note[] = [];
+  const localUrls = new Map<string, string>();
+  const notes: Note[] = [];
+  for (const note of snapshot.notes) {
+    if (/^https?:/i.test(note.url ?? "")) {
+      notes.push(note);
+    } else if (!note.content && !note.selection) {
+      localPages.push(note);
+    } else {
+      if (note.url) localUrls.set(note.id, note.url);
+      notes.push({ ...note, url: undefined });
+    }
+  }
   let response: Response;
   try {
     response = await fetch(SYNC_URL, {
@@ -50,6 +60,10 @@ async function requestSync(deviceToken: string, snapshot: SyncState): Promise<Sy
   const state = await response.json() as SyncState;
   if (!Array.isArray(state.notes) || !Array.isArray(state.deletions)) {
     throw new CloudSyncError("unavailable");
+  }
+  for (const note of state.notes) {
+    const url = localUrls.get(note.id);
+    if (!note.url && url) note.url = url;
   }
   state.notes.push(...localPages);
   return state;

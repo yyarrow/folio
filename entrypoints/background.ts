@@ -4,6 +4,26 @@ import { t } from "../lib/i18n";
 import { syncCloud } from "../lib/sync";
 
 const MENU_ID = "save-to-folio";
+const UNDO_WINDOW = 60_000;
+const startedAt = Date.now();
+const recentCaptures = new Map<string, number>();
+
+// Startup and onInstalled can overlap when the extension is installed or updated.
+let registering = false;
+async function registerMenu() {
+  if (registering) return;
+  registering = true;
+  try {
+    await browser.contextMenus.removeAll();
+    browser.contextMenus.create({
+      id: MENU_ID,
+      title: t("saveToFolio"),
+      contexts: ["selection", "link", "image", "page"],
+    });
+  } finally {
+    registering = false;
+  }
+}
 
 // Chrome doesn't supply link text or image alt text in the click event.
 function targetLabel(url: string, image: boolean): string {
@@ -82,13 +102,32 @@ async function capture(
   } else if (target && !label && !/^data:/i.test(target)) {
     label = await executeInPage(tab.id, targetLabel, [target, Boolean(srcUrl)], info.frameId);
   }
+  const id = crypto.randomUUID();
   const note = buildCaptureNote(
     { title: tab.title, url: tab.url ?? info?.pageUrl, selection, linkUrl, srcUrl, label },
-    crypto.randomUUID(), new Date().toISOString(), t("image"),
+    id, new Date().toISOString(), t("image"),
   );
   await saveNote(note);
+  recentCaptures.set(id, tab.id);
+  setTimeout(() => recentCaptures.delete(id), UNDO_WINDOW);
   void notesChanged();
-  await executeInPage(tab.id, showToast, [t("savedToFolio"), t("undo"), note.id]);
+  await executeInPage(tab.id, showToast, [t("savedToFolio"), t("undo"), id]);
+}
+
+async function undoCapture(id: string, tab: Browser.tabs.Tab) {
+  const tabId = recentCaptures.get(id);
+  if (tabId !== undefined && tabId !== tab.id) return;
+  const removed = await removeNote(id, (note) => {
+    const createdAt = Date.parse(note.createdAt);
+    const age = Date.now() - createdAt;
+    if (!(age >= 0 && age < UNDO_WINDOW)) return false;
+    // A restarted worker has no map entry for an earlier capture.
+    return tabId !== undefined || (createdAt < startedAt && !!note.url && note.url === tab.url);
+  });
+  if (removed) {
+    recentCaptures.delete(id);
+    await notesChanged();
+  }
 }
 
 export default defineBackground(() => {
@@ -96,14 +135,8 @@ export default defineBackground(() => {
     void browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
   }
 
-  browser.runtime.onInstalled.addListener(async () => {
-    await browser.contextMenus.removeAll();
-    browser.contextMenus.create({
-      id: MENU_ID,
-      title: t("saveToFolio"),
-      contexts: ["selection", "link", "image", "page"],
-    });
-  });
+  browser.runtime.onInstalled.addListener(registerMenu);
+  void registerMenu();
   browser.contextMenus.onClicked.addListener((info, tab) => {
     if (info.menuItemId === MENU_ID && tab) void capture(tab, info);
   });
@@ -112,9 +145,9 @@ export default defineBackground(() => {
     const active = tab ?? (await browser.tabs.query({ active: true, currentWindow: true }))[0];
     if (active) await capture(active);
   });
-  browser.runtime.onMessage.addListener((message) => {
-    if (message?.type === "undo-capture" && typeof message.id === "string") {
-      void removeNote(message.id).then(notesChanged);
-    }
+  browser.runtime.onMessage.addListener((message, sender) => {
+    if (message?.type !== "undo-capture" || typeof message.id !== "string") return;
+    if (sender.id !== browser.runtime.id || sender.tab?.id === undefined) return;
+    return undoCapture(message.id, sender.tab);
   });
 });
