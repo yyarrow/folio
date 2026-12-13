@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
+import { RichEditor } from "@/lib/editor/RichEditor";
+import { renderMarkdown } from "@/lib/markdown";
 import { displayDomain, extractTags } from "@/lib/notes";
 import type { PageContext } from "@/lib/types";
 import { useI18n } from "./i18n-provider";
@@ -33,16 +35,10 @@ export default function NoteEditor({
   onDelete,
 }: NoteEditorProps) {
   const { t } = useI18n();
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const tags = extractTags(value);
   const characters = Array.from(value.trim()).length;
 
   useEffect(() => {
-    const textarea = textareaRef.current;
-    if (textarea) {
-      textarea.focus({ preventScroll: true });
-      textarea.setSelectionRange(textarea.value.length, textarea.value.length);
-    }
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = previousOverflow; };
@@ -50,17 +46,20 @@ export default function NoteEditor({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || (event.target instanceof Element && event.target.closest(".format-link"))) return;
       if (event.key === "Escape") {
         event.preventDefault();
+        event.stopPropagation();
         onClose();
       } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
+        event.stopPropagation();
         if (onSubmit && !submitDisabled) onSubmit();
         else onClose();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [onClose, onSubmit, submitDisabled]);
 
   const hasContext = Boolean(context?.url || context?.title || context?.selection);
@@ -81,10 +80,17 @@ export default function NoteEditor({
         </div>
       </header>
 
-      <div className="editor-body">
+      <RichEditor
+        fullScreen
+        value={value}
+        onChange={onChange}
+        placeholder={placeholder}
+        label={t("noteText")}
+        t={t}
+      >
         {hasContext && (
           <div className="editor-context">
-            {context?.selection && <blockquote>{context.selection}</blockquote>}
+            {context?.selection && <blockquote className="note-md">{renderMarkdown(context.selection)}</blockquote>}
             {context?.url ? (
               <a href={context.url} target="_blank" rel="noreferrer">
                 ↗ {context.title || displayDomain(context.url)}
@@ -92,14 +98,7 @@ export default function NoteEditor({
             ) : context?.title ? <span>{context.title}</span> : null}
           </div>
         )}
-        <textarea
-          ref={textareaRef}
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder={placeholder}
-          aria-label={t("noteText")}
-        />
-      </div>
+      </RichEditor>
 
       <footer className="editor-footer">
         <div className="tag-preview">

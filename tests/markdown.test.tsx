@@ -151,3 +151,40 @@ describe("renderMarkdown safety and performance", () => {
     expect(performance.now() - start).toBeLessThan(50);
   });
 });
+
+describe("Folio rich notes", () => {
+  test("task checkboxes are read-only, including nested items", () => {
+    const out = html("- [ ] todo\n  - [x] **done**");
+    expect(out.match(/type="checkbox"/g)).toHaveLength(2);
+    expect(out.match(/disabled=""/g)).toHaveLength(2);
+    expect(out.match(/ checked=""/g)).toHaveLength(1);
+    expect(out).toContain('<ul data-type="taskList"><li data-checked="true">');
+    expect(out).toContain("<strong>done</strong>");
+  });
+
+  test("nested lists preserve kind, order and indentation", () => {
+    const out = html("3. a\n  - b\n    1. c\n4. d");
+    expect(out).toContain('<ol start="3"><li><p>a</p><ul><li><p>b</p><ol><li>c</li></ol>');
+    expect(out.endsWith("<li>d</li></ol>")).toBe(true);
+  });
+
+  test("pipe tables include inline marks, aligned cells and escaped pipes", () => {
+    const out = html("| A | B |\n| --- | :---: |\n| ==mark== | x \\| y |");
+    expect(out).toContain('<table><thead><tr><th>A</th><th style="text-align:center">B</th></tr></thead>');
+    expect(out).toContain('<td><mark>mark</mark></td><td style="text-align:center">x | y</td>');
+    expect(html("a | b\nc | d")).toBe("<p>a | b<br/>c | d</p>");
+  });
+
+  test("language is retained and code stays literal", () => {
+    expect(html("```js\n==a== \\\\ **b**\n```")).toBe('<pre><code class="language-js">==a== \\\\ **b**</code></pre>');
+  });
+
+  test("backslashes escape only ASCII punctuation, outside code", () => {
+    expect(html("\\# title\n\\*x\\* \\~\\~ \\=\\= \\[label\\] \\! \\\\ \\a \\。")).toBe(
+      "<p># title<br/>*x* ~~ == [label] ! \\ \\a \\。</p>",
+    );
+    expect(html("\\#tag")).toBe("<p>#tag</p>");
+    expect(html("`\\*`")).toBe("<p><code>\\*</code></p>");
+    expect(html("==**bold** #标签==")).toContain('<span class="md-tag">#标签</span>');
+  });
+});

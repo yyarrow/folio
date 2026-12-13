@@ -1,4 +1,6 @@
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { RichEditor } from "./RichEditor";
+import { useNoteDraft } from "../../lib/editor/useNoteDraft";
 import { renderMarkdown } from "../../lib/markdown";
 import { downloadExport } from "../../lib/export";
 import { t } from "../../lib/i18n";
@@ -63,13 +65,14 @@ function FolioMark() {
 export default function App() {
   const [notes, setNotes] = useState<Note[]>([]);
   const [content, setContent] = useState("");
+  const latestContent = useRef(content);
+  latestContent.current = content;
+  const [composerFocusKey, requestComposerFocus] = useReducer((key: number) => key + 1, 0);
   const [context, setContext] = useState<PageContext>({});
   const [query, setQuery] = useState("");
   const [tagFilter, setTagFilter] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Note | null>(null);
   const [editor, setEditor] = useState<EditorTarget | null>(null);
-  const [noteDraft, setNoteDraft] = useState("");
-  const [draftState, setDraftState] = useState<"saved" | "pending" | "empty">("saved");
   const [status, setStatus] = useState<"idle" | "saving" | "saved">("idle");
   const [showMenu, setShowMenu] = useState(false);
   const [ready, setReady] = useState(false);
@@ -77,12 +80,21 @@ export default function App() {
   const [syncStatus, setSyncStatus] = useState<SyncStatus>("local");
   const [deviceCode, setDeviceCode] = useState("");
   const [syncMessage, setSyncMessage] = useState("");
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const legacyDraftRef = useRef(false);
   const pendingDeleteRef = useRef<{ note: Note; timer: number } | null>(null);
 
   const refreshNotes = useCallback(async () => setNotes(await listNotes()), []);
   const refreshContext = useCallback(async () => setContext(await readPageContext()), []);
+
+  const editingNote = editor?.kind === "note" ? notes.find((note) => note.id === editor.id) : undefined;
+  const noteDraft = useNoteDraft(editingNote, async note => {
+    await saveNote(note);
+    await refreshNotes();
+    if (legacyDraftRef.current) {
+      legacyDraftRef.current = false;
+      await clearDraft();
+    }
+  });
 
   const runSync = useCallback(async (showFeedback = false) => {
     setSyncStatus("syncing");
@@ -129,8 +141,7 @@ export default function App() {
           await clearDraft();
           await refreshContext();
         } else if (legacyNote) {
-          setNoteDraft(draft.content);
-          setDraftState("pending");
+          noteDraft.onChange(draft.content);
           setEditor({ kind: "note", id: legacyNote.id });
           openedEditor = true;
           legacyDraftRef.current = true;
@@ -144,7 +155,7 @@ export default function App() {
       }
       if (cloudConnected) await runSync();
       setReady(true);
-      if (!openedEditor) window.setTimeout(() => textareaRef.current?.focus(), 60);
+      if (!openedEditor) requestComposerFocus();
     })();
   }, [refreshContext, refreshNotes, runSync]);
 
@@ -181,12 +192,13 @@ export default function App() {
   const tags = useMemo(() => extractTags(content), [content]);
   const canSave = Boolean(content.trim() || context.selection);
 
-  const resetComposer = useCallback(async () => {
-    await clearDraft();
+  const resetComposer = useCallback(async (saved: string) => {
+    if (latestContent.current !== saved) return;
     setContent("");
     setStatus("idle");
+    await clearDraft();
     await refreshContext();
-    textareaRef.current?.focus();
+    requestComposerFocus();
   }, [refreshContext]);
 
   async function handleSave() {
@@ -204,76 +216,32 @@ export default function App() {
       updatedAt: now,
     };
     await saveNote(note);
-    await clearDraft();
+    if (latestContent.current === content) await clearDraft();
     await refreshNotes();
     if (connected) await runSync();
+    if (latestContent.current !== content) return;
     setStatus("saved");
-    window.setTimeout(() => void resetComposer(), 420);
+    window.setTimeout(() => void resetComposer(content), 420);
   }
-
-  const editingNote = editor?.kind === "note" ? notes.find((note) => note.id === editor.id) : undefined;
 
   function openEditor(target: EditorTarget) {
     if (target.kind === "note") {
       const note = notes.find((item) => item.id === target.id);
       if (!note) return;
-      setNoteDraft(note.content);
-      setDraftState("saved");
+      noteDraft.reset();
     }
     setEditor(target);
   }
 
-  async function saveNoteDraft(): Promise<boolean> {
-    if (!editingNote) return false;
-    const nextContent = noteDraft.trim();
-    if (nextContent === editingNote.content) return false;
-    if (!nextContent && !editingNote.selection) {
-      setDraftState("empty");
-      return false;
-    }
-    await saveNote({
-      ...editingNote,
-      content: nextContent,
-      tags: extractTags(nextContent),
-      updatedAt: new Date().toISOString(),
-    });
-    await refreshNotes();
-    if (legacyDraftRef.current) {
-      legacyDraftRef.current = false;
-      await clearDraft();
-    }
-    setDraftState("saved");
-    return true;
-  }
-
   function closeEditor() {
     if (editor?.kind === "note") {
-      void saveNoteDraft().then((changed) => {
+      void noteDraft.flush().then((changed) => {
         if (changed && connected) void runSync();
       });
     }
     setEditor(null);
-    if (!editor || editor.kind === "new") window.setTimeout(() => textareaRef.current?.focus(), 0);
+    if (editor?.kind === "new") requestComposerFocus();
   }
-
-  useEffect(() => {
-    if (!editingNote) return;
-    if (noteDraft.trim() === editingNote.content) return;
-    setDraftState("pending");
-    const timer = window.setTimeout(() => void saveNoteDraft(), 700);
-    return () => window.clearTimeout(timer);
-    // saveNoteDraft reads the same state this effect depends on.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [noteDraft, editingNote]);
-
-  // Closing the side panel skips the debounce, so flush as soon as it is hidden.
-  const flushNoteDraftRef = useRef(saveNoteDraft);
-  flushNoteDraftRef.current = saveNoteDraft;
-  useEffect(() => {
-    const onHidden = () => { if (document.visibilityState === "hidden") void flushNoteDraftRef.current(); };
-    document.addEventListener("visibilitychange", onHidden);
-    return () => document.removeEventListener("visibilitychange", onHidden);
-  }, []);
 
   async function commitDeletion(note: Note) {
     await removeNote(note.id);
@@ -418,18 +386,14 @@ export default function App() {
           </div>
         )}
 
-        <textarea
-          ref={textareaRef}
+        <RichEditor
+          focusKey={composerFocusKey}
           value={content}
-          onChange={(event) => { setContent(event.target.value); setStatus("idle"); }}
-          onKeyDown={(event) => {
-            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-              event.preventDefault();
-              void handleSave();
-            }
-          }}
+          onChange={value => { setContent(value); setStatus("idle"); }}
+          onSubmit={handleSave}
           placeholder={t("composerPlaceholder")}
-          rows={6}
+          label={t("editorTextLabel")}
+          t={t}
         />
 
         <div className="composer-footer">
@@ -538,11 +502,11 @@ export default function App() {
       {editingNote && (
         <NoteEditor
           heading={formatNoteDate(editingNote.createdAt)}
-          status={draftState === "pending" ? t("saving") : draftState === "empty" ? t("editorEmpty") : t("editorSaved")}
-          value={noteDraft}
+          status={noteDraft.status === "pending" ? t("saving") : noteDraft.status === "empty" ? t("editorEmpty") : t("editorSaved")}
+          value={noteDraft.value}
           context={editingNote}
           placeholder={t("composerPlaceholder")}
-          onChange={setNoteDraft}
+          onChange={noteDraft.onChange}
           onClose={closeEditor}
           onDelete={() => handleDelete(editingNote)}
         />
