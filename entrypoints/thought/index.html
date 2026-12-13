@@ -1,0 +1,41 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Folio</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --surface: #fffdf8; --ink: #302d27; --accent: #8f6f2f;
+        font: 500 13px/1.5 Inter, system-ui, sans-serif;
+        color: var(--ink); background: var(--surface);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root { --surface: #24211c; --ink: #ece6da; --accent: #d4b06a; }
+      }
+      body { margin: 0; }
+      textarea {
+        display: block; box-sizing: border-box; width: 100%; resize: none;
+        font: inherit; color: inherit; background: none; padding: 6px;
+        border: 1px solid var(--accent); border-radius: 8px; outline: none;
+      }
+      footer { display: flex; align-items: center; justify-content: end; gap: 4px; margin-top: 8px; }
+      span { margin-right: auto; font-size: 12px; }
+      button { border: 0; font: inherit; color: inherit; background: none; border-radius: 999px;
+        padding: 5px 11px; cursor: pointer; }
+      button[type=submit] { color: var(--surface); background: var(--ink); }
+      button:hover { opacity: .8; }
+    </style>
+  </head>
+  <body>
+    <form style="visibility: hidden">
+      <textarea rows="3"></textarea>
+      <footer>
+        <span role="status"></span>
+        <button type="button"></button>
+        <button type="submit"></button>
+      </footer>
+    </form>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

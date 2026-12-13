@@ -137,14 +137,15 @@ export async function readSelection(tabId: number, frameId?: number): Promise<st
   return text?.slice(0, MAX_SELECTION_LENGTH) || undefined;
 }
 
-interface Capture extends PageContext {
+export interface Capture extends PageContext {
+  thought?: string;
   linkUrl?: string;
   srcUrl?: string;
   label?: string;
 }
 
 export function buildCaptureNote(
-  { title, url, selection, linkUrl, srcUrl, label }: Capture,
+  { title, url, selection, thought, linkUrl, srcUrl, label }: Capture,
   id: string, now: string, imageLabel: string,
 ): Note {
   const selected = selection?.trim().slice(0, MAX_SELECTION_LENGTH) || undefined;
@@ -152,7 +153,7 @@ export function buildCaptureNote(
     const escaped = text.replace(/\s+/g, " ").replace(/[\[\]]/g, "\\$&");
     return `[${escaped}](${href.replaceAll("(", "%28").replaceAll(")", "%29")})`;
   };
-  let content = "";
+  let content = thought?.trim() ?? "";
   if (!selected && srcUrl && /^https?:/i.test(srcUrl)) {
     let name = label?.trim();
     if (!name) {
