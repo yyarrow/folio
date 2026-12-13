@@ -454,7 +454,7 @@ button:not(:disabled):active { transform: scale(.97); }
   border-radius: var(--radius-xl);
   background: var(--surface-muted);
 }
-.context-card blockquote {
+.context-card > blockquote {
   margin: 0;
   max-height: 140px;
   overflow: auto;
@@ -466,7 +466,7 @@ button:not(:disabled):active { transform: scale(.97); }
   line-height: 1.65;
   white-space: pre-wrap;
 }
-.context-card a {
+.context-card > a {
   display: grid;
   grid-template-columns: 20px minmax(0, 1fr);
   gap: 1px 7px;

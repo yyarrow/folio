@@ -50,7 +50,7 @@ export function parseNote(value: unknown): Note | null {
     createdAt: new Date(createdAt).toISOString(),
     updatedAt: new Date(updatedAt).toISOString(),
   };
-  return note.content || note.selection ? note : null;
+  return note.content || note.selection || note.url ? note : null;
 }
 
 export function parseDeletion(value: unknown): Deletion | null {

@@ -722,7 +722,7 @@ export default function Home() {
         <section className="composer" aria-label={t("composerLabel")}>
           {(context.url || context.selection || context.title) && (
             <div className="context-card">
-              {context.selection && <blockquote>{context.selection}</blockquote>}
+              {context.selection && <blockquote className="note-md">{renderMarkdown(context.selection)}</blockquote>}
               {(context.url || context.title) && (
                 context.url ? (
                   <a href={context.url} target="_blank" rel="noreferrer">
@@ -800,7 +800,7 @@ export default function Home() {
                   }}
                 >
                   {note.content && <div className="note-md">{renderMarkdown(note.content, { onTagClick: setTagFilter })}</div>}
-                  {note.selection && <blockquote>{note.selection}</blockquote>}
+                  {note.selection && <blockquote className="note-md">{renderMarkdown(note.selection)}</blockquote>}
                   {note.tags.length > 0 && <div className="note-tags">{note.tags.map((tag) => (
                     <button type="button" key={tag} onClick={(event) => { event.stopPropagation(); setTagFilter(tag); }}>#{tag}</button>
                   ))}</div>}

@@ -33,7 +33,10 @@ function edit(selector: string, content: string) {
 beforeEach(async () => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("browser", { tabs: { query: async () => [] } });
+  vi.stubGlobal("browser", {
+    tabs: { query: async () => [] },
+    runtime: { onMessage: { addListener: vi.fn(), removeListener: vi.fn() } },
+  });
   vi.mocked(listNotes).mockResolvedValue([original]);
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);

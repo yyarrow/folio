@@ -25,7 +25,11 @@ async function readSettings(): Promise<CloudSyncSettings | null> {
   return null;
 }
 
-async function performSync(deviceToken: string): Promise<void> {
+async function requestSync(deviceToken: string, snapshot: SyncState): Promise<SyncState> {
+  // The cloud only accepts HTTP(S) sources. Keep browser-internal bookmarks local.
+  const localPages = new Set(snapshot.notes.filter((note) =>
+    !note.content && !note.selection && !/^https?:/i.test(note.url ?? "")));
+  const notes = snapshot.notes.filter((note) => !localPages.has(note));
   let response: Response;
   try {
     response = await fetch(SYNC_URL, {
@@ -34,7 +38,7 @@ async function performSync(deviceToken: string): Promise<void> {
         "authorization": `Bearer ${deviceToken}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify(await getSyncState()),
+      body: JSON.stringify({ notes, deletions: snapshot.deletions }),
       cache: "no-store",
     });
   } catch {
@@ -47,7 +51,17 @@ async function performSync(deviceToken: string): Promise<void> {
   if (!Array.isArray(state.notes) || !Array.isArray(state.deletions)) {
     throw new CloudSyncError("unavailable");
   }
-  await applySyncState(state);
+  state.notes.push(...localPages);
+  return state;
+}
+
+async function performSync(deviceToken: string): Promise<void> {
+  // Retry from the latest snapshot if a save or deletion overtook the response.
+  while (true) {
+    const snapshot = await getSyncState();
+    const state = await requestSync(deviceToken, snapshot);
+    if (await applySyncState(state, snapshot)) return;
+  }
 }
 
 let activeSync: Promise<void> | null = null;

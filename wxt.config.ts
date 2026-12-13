@@ -16,12 +16,16 @@ export default defineConfig({
     host_permissions: ["https://folio.warmbeing.com/*"],
     permissions:
       browser === "firefox"
-        ? ["activeTab", "storage"]
-        : ["activeTab", "scripting", "sidePanel", "storage"],
+        ? ["activeTab", "storage", "contextMenus"]
+        : ["activeTab", "scripting", "sidePanel", "storage", "contextMenus"],
     action: {
       default_title: "__MSG_openFolio__",
     },
     commands: {
+      "save-selection": {
+        suggested_key: { default: "Alt+Shift+S", mac: "Alt+Shift+S" },
+        description: "__MSG_saveSelection__",
+      },
       _execute_action: {
         suggested_key: {
           default: "Ctrl+Shift+Y",
