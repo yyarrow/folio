@@ -12,7 +12,7 @@ export default defineConfig({
     name: "__MSG_extensionName__",
     short_name: "__MSG_extensionName__",
     description: "__MSG_extensionDescription__",
-    version: "0.5.1",
+    version: "0.6.0",
     host_permissions: ["https://folio.warmbeing.com/*"],
     web_accessible_resources: [
       { resources: ["thought.html"], matches: ["<all_urls>"], use_dynamic_url: true },
