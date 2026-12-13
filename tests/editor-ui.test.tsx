@@ -70,9 +70,34 @@ function openLink() {
   return host.querySelector<HTMLInputElement>(".format-bar input")!;
 }
 
-function key(input: HTMLInputElement, key: string) {
+function key(input: HTMLElement, key: string) {
   act(() => { input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })); });
 }
+
+test("the fullscreen toolbar closes its overflow before the editor and applies formatting", async () => {
+  const close = vi.fn();
+  const remove = vi.fn();
+  await act(async () => root.render(<NoteEditor {...props} heading="Edit" onClose={close} onDelete={remove} />));
+  await frame();
+  const more = host.querySelector<HTMLButtonElement>('[aria-label="formatMore"]')!;
+  act(() => more.click());
+  expect(more.getAttribute("aria-expanded")).toBe("true");
+  key(more, "Escape");
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  expect(close).not.toHaveBeenCalled();
+  act(() => more.click());
+  act(() => host.querySelector<HTMLButtonElement>('.format-options [aria-label="formatHeading3"]')!.click());
+  expect(more.getAttribute("aria-expanded")).toBe("false");
+  expect(props.onChange).toHaveBeenCalledWith("### draft");
+  expect(host.querySelector(".editor-footer .hint")).toBeNull();
+  expect(host.querySelector(".editor-count")?.textContent).toBe("editorCount");
+  const back = host.querySelector<HTMLButtonElement>(".editor-close")!;
+  expect(back.textContent).toBe("editorBack");
+  act(() => back.click());
+  expect(close).toHaveBeenCalledOnce();
+  act(() => host.querySelector<HTMLButtonElement>('.editor-delete[aria-label="delete"]')!.click());
+  expect(remove).toHaveBeenCalledOnce();
+});
 
 test("the selection menu validates a URL, adds HTTPS and keeps the selected text", () => {
   act(() => root.render(<RichEditor {...props} />));

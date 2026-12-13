@@ -745,17 +745,33 @@ button:not(:disabled):active { transform: scale(.97); }
   flex: none;
   align-items: center;
   gap: 2px;
-  overflow-x: auto;
+  justify-content: center;
   padding: 4px 8px;
   background: var(--surface);
   border-bottom: 1px solid var(--hairline);
-  scrollbar-width: thin;
 }
-.format-bar > :first-child { margin-left: auto; }
-.format-bar > :last-child { margin-right: auto; }
 .format-bar i { flex: none; height: 18px; width: 1px; margin: 0 4px; background: var(--hairline); }
+.format-more { position: relative; display: flex; min-width: 0; }
+.format-bar .format-more > button { font-size: var(--fs-xl); }
+.format-options {
+  display: none;
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 1;
+  grid-template-columns: repeat(3, auto);
+  padding: 4px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-popover);
+}
+.format-more.open .format-options { display: grid; }
+@media (min-width: 900px) {
+  .format-more, .format-bar .format-more .format-options { display: contents; }
+  .format-bar .format-more > button { display: none; }
+}
 .format-bar button {
-  flex: none;
+  min-width: 0;
   display: grid;
   place-items: center;
   width: 34px;
@@ -1000,6 +1016,9 @@ blockquote.note-md ol { padding-left: 1.7em; }
 }
 .editor-close,
 .editor-delete {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
   flex: none;
   border: 0;
   border-radius: var(--radius-md);
@@ -1013,7 +1032,7 @@ blockquote.note-md ol { padding-left: 1.7em; }
 }
 .editor-close:hover,
 .editor-delete:hover { background: var(--hover); }
-.editor-delete { color: var(--text-3); font-weight: var(--fw-medium); }
+.editor-delete { color: var(--text-3); }
 .editor-delete:hover { background: var(--danger-soft); color: var(--danger); }
 .editor-title {
   display: grid;
@@ -1033,7 +1052,7 @@ blockquote.note-md ol { padding-left: 1.7em; }
   white-space: nowrap;
 }
 .editor-title span { color: var(--text-4); font-size: var(--fs-2xs); }
-.editor-actions { display: flex; flex: none; align-items: center; gap: 4px; }
+.editor-actions { display: flex; flex: none; min-width: 64px; justify-content: end; align-items: center; gap: 4px; }
 .editor-actions .save-button { min-width: 72px; padding: 9px 14px; }
 .editor-body {
   display: flex;

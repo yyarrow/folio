@@ -356,55 +356,45 @@ export default function App() {
 
   return (
     <main className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <FolioMark />
-          <span>Folio</span>
-        </div>
-        <div className="top-actions">
-          <span className={`local-status ${syncStatus}`}><i /> {syncLabel[syncStatus]}</span>
-          <button className="icon-button" onClick={() => setShowMenu((open) => !open)} aria-label={t("moreOptions")}>•••</button>
-          {showMenu && (
-            <div className="export-menu">
-              {connected ? (
-                <>
-                  <button onClick={() => void runSync(true)}>{t("syncNow")}</button>
-                  <button onClick={() => void handleDisconnect()}>{t("disconnectCloud")}</button>
-                </>
-              ) : (
-                <form className="sync-connect" onSubmit={(event) => void handleConnect(event)}>
-                  <label htmlFor="cloud-device-code">{t("connectCloud")}</label>
-                  <input
-                    id="cloud-device-code"
-                    type="text"
-                    value={deviceCode}
-                    onChange={(event) => setDeviceCode(event.target.value.toUpperCase())}
-                    placeholder={t("deviceCodePlaceholder")}
-                    autoComplete="one-time-code"
-                    maxLength={8}
-                  />
-                  <button className="connect-button" disabled={!deviceCode.trim() || syncStatus === "syncing"}>
-                    {syncStatus === "syncing" ? t("connecting") : t("connectAndSync")}
-                  </button>
-                  <a className="connect-help" href={CONNECT_PAGE_URL} target="_blank" rel="noreferrer">{t("getDeviceCode")}</a>
-                </form>
-              )}
-              <div className="menu-divider" />
-              <SelectionButtonToggle />
-              <div className="menu-divider" />
-              <button onClick={() => { downloadExport(notes, "markdown"); setShowMenu(false); }}>{t("exportMarkdown")}</button>
-              <button onClick={() => { downloadExport(notes, "json"); setShowMenu(false); }}>{t("exportJson")}</button>
-              {syncMessage && <p className="sync-message" role="status">{syncMessage}</p>}
-            </div>
-          )}
-        </div>
-      </header>
+      <div className="top-actions">
+        <span className={`local-status ${syncStatus}`}><i /> {syncLabel[syncStatus]}</span>
+        <button className="icon-button" onClick={() => setShowMenu((open) => !open)} aria-label={t("moreOptions")}>•••</button>
+        {showMenu && (
+          <div className="export-menu">
+            {connected ? (
+              <>
+                <button onClick={() => void runSync(true)}>{t("syncNow")}</button>
+                <button onClick={() => void handleDisconnect()}>{t("disconnectCloud")}</button>
+              </>
+            ) : (
+              <form className="sync-connect" onSubmit={(event) => void handleConnect(event)}>
+                <label htmlFor="cloud-device-code">{t("connectCloud")}</label>
+                <input
+                  id="cloud-device-code"
+                  type="text"
+                  value={deviceCode}
+                  onChange={(event) => setDeviceCode(event.target.value.toUpperCase())}
+                  placeholder={t("deviceCodePlaceholder")}
+                  autoComplete="one-time-code"
+                  maxLength={8}
+                />
+                <button className="connect-button" disabled={!deviceCode.trim() || syncStatus === "syncing"}>
+                  {syncStatus === "syncing" ? t("connecting") : t("connectAndSync")}
+                </button>
+                <a className="connect-help" href={CONNECT_PAGE_URL} target="_blank" rel="noreferrer">{t("getDeviceCode")}</a>
+              </form>
+            )}
+            <div className="menu-divider" />
+            <SelectionButtonToggle />
+            <div className="menu-divider" />
+            <button onClick={() => { downloadExport(notes, "markdown"); setShowMenu(false); }}>{t("exportMarkdown")}</button>
+            <button onClick={() => { downloadExport(notes, "json"); setShowMenu(false); }}>{t("exportJson")}</button>
+            {syncMessage && <p className="sync-message" role="status">{syncMessage}</p>}
+          </div>
+        )}
+      </div>
 
       <section className="composer" aria-label={t("newNote")}>
-        <div className="composer-heading">
-          <span>{t("captureMoment")}</span>
-        </div>
-
         {(context.url || context.selection) && (
           <div className="context-card">
             {context.selection && <blockquote className="note-md">{renderMarkdown(context.selection)}</blockquote>}
@@ -431,27 +421,24 @@ export default function App() {
         <div className="composer-footer">
           <div className="tag-preview">
             {tags.slice(0, 3).map((tag) => <span key={tag}>#{tag}</span>)}
-            {!tags.length && <span className="hint">{t("tagHint")}</span>}
           </div>
           <div className="composer-actions">
             <button className="expand-button" onClick={() => setEditor({ kind: "new" })} aria-label={t("fullscreenEdit")} title={t("fullscreenEdit")}>⤢</button>
-            <button className={`save-button ${status}`} disabled={!canSave || status === "saving"} onClick={() => void handleSave()}>
+            <button className={`save-button ${status}`} title={`${t("save")} (⌘↵)`}
+              disabled={!canSave || status === "saving"} onClick={() => void handleSave()}>
               {status === "saving" ? t("saving") : status === "saved" ? t("saved") : t("save")}
-              {status === "idle" && <kbd>⌘↵</kbd>}
             </button>
           </div>
         </div>
       </section>
 
       <section className="library" aria-label={t("notes")}>
-        <div className="library-heading">
-          <h1>{t("recent")}</h1>
-          <span>{notes.length - (pendingDelete ? 1 : 0)}</span>
-        </div>
         <label className="search-field">
           <span>⌕</span>
           <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("searchPlaceholder")} />
-          {query && <button onClick={() => setQuery("")} aria-label={t("clearSearch")}>×</button>}
+          {query
+            ? <button onClick={() => setQuery("")} aria-label={t("clearSearch")}>×</button>
+            : <small>{visibleNotes.length}</small>}
         </label>
         {tagFilter && (
           <button type="button" className="tag-filter" onClick={() => setTagFilter(null)} aria-label={t("clearTagFilter")}>

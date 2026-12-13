@@ -23,7 +23,7 @@ const icons = {
 
 type Action = keyof typeof icons | "heading1" | "heading2" | "heading3";
 export type Translate = (key: `format${Capitalize<Action>}`
-  | "formatLinkPrompt" | "formatLinkError" | "formatLinkApply" | "formatLinkCancel" | "formatToolbar") => string;
+  | "formatLinkPrompt" | "formatLinkError" | "formatLinkApply" | "formatLinkCancel" | "formatToolbar" | "formatMore") => string;
 
 interface ToolbarProps {
   editor: Editor;
@@ -34,6 +34,7 @@ interface ToolbarProps {
 export function Toolbar({ editor, compact, t }: ToolbarProps) {
   const chain = () => editor.chain().focus();
   const [href, setHref] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
   const [invalid, setInvalid] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
@@ -109,32 +110,51 @@ export function Toolbar({ editor, compact, t }: ToolbarProps) {
     );
   }
 
+  function heading(level: 1 | 2 | 3) {
+    return button(`heading${level}`, () => chain().toggleHeading({ level }).run(), editor.isActive("heading", { level }));
+  }
+
   return (
     <div role="toolbar" aria-label={t("formatToolbar")} className={className}>
       {button("bold", () => chain().toggleBold().run())}
       {button("italic", () => chain().toggleItalic().run())}
-      {button("strike", () => chain().toggleStrike().run())}
+      {compact && button("strike", () => chain().toggleStrike().run())}
       {button("highlight", () => chain().toggleHighlight().run())}
       {button("link", () => setHref(editor.getAttributes("link").href ?? ""))}
-      {!compact && button("code", () => chain().toggleCode().run())}
       <i />
-      {([1, 2, 3] as const).map(level => (!compact || level === 1) &&
-        button(`heading${level}`, () => chain().toggleHeading({ level }).run(), editor.isActive("heading", { level })))}
+      {heading(1)}
+      {!compact && heading(2)}
       {button("bulletList", () => chain().toggleBulletList().run())}
-      {!compact && <>
-        {button("orderedList", () => chain().toggleOrderedList().run())}
-        {button("taskList", () => chain().toggleTaskList().run())}
-        <i />
-        {button("blockquote", () => chain().toggleBlockquote().run())}
-        {button("codeBlock", () => chain().toggleCodeBlock().run())}
-        {button("horizontalRule", () => chain().setHorizontalRule().run())}
-        {button("table", () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())}
-        {editor.isActive("table") && <>
-          {button("addRow", () => chain().addRowAfter().run())}
-          {button("addColumn", () => chain().addColumnAfter().run())}
-          {button("deleteTable", () => chain().deleteTable().run())}
-        </>}
-      </>}
+      {!compact && (
+        <div className={more ? "format-more open" : "format-more"}
+          onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setMore(false); }}
+          onKeyDown={event => {
+            if (more && event.key === "Escape") {
+              event.preventDefault();
+              setMore(false);
+              editor.commands.focus();
+            }
+          }}>
+          <button type="button" aria-label={t("formatMore")} title={t("formatMore")} aria-expanded={more}
+            onClick={event => { event.currentTarget.focus({ preventScroll: true }); setMore(!more); }}>⋯</button>
+          <div className="format-options" onClick={() => setMore(false)}>
+            {button("strike", () => chain().toggleStrike().run())}
+            {button("code", () => chain().toggleCode().run())}
+            {heading(3)}
+            {button("orderedList", () => chain().toggleOrderedList().run())}
+            {button("taskList", () => chain().toggleTaskList().run())}
+            {button("blockquote", () => chain().toggleBlockquote().run())}
+            {button("codeBlock", () => chain().toggleCodeBlock().run())}
+            {button("horizontalRule", () => chain().setHorizontalRule().run())}
+            {button("table", () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run())}
+            {editor.isActive("table") && <>
+              {button("addRow", () => chain().addRowAfter().run())}
+              {button("addColumn", () => chain().addColumnAfter().run())}
+              {button("deleteTable", () => chain().deleteTable().run())}
+            </>}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

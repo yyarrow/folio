@@ -56,6 +56,25 @@ async function refresh(content: string) {
   await act(async () => { window.dispatchEvent(new Event("online")); });
 }
 
+test("search replaces the note count with Clear, and tag chips follow the draft", async () => {
+  expect(host.querySelector(".search-field small")?.textContent).toBe("1");
+  const search = field(".search-field");
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(search, "absent");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  expect(host.querySelector(".search-field small, .note-card")).toBeNull();
+  await click('.search-field [aria-label="clearSearch"]');
+  expect(search.value).toBe("");
+  expect(host.querySelector(".search-field small")?.textContent).toBe("1");
+  expect(host.querySelector(".composer .tag-preview")?.textContent).toBe("");
+  edit(".composer", "bookshop #walk");
+  expect(host.querySelector(".composer .tag-preview")?.textContent).toBe("#walk");
+  await click(".expand-button");
+  expect(host.querySelector(".editor-footer .tag-preview")?.textContent).toBe("#walk");
+  expect(host.querySelector(".editor-actions .save-button")).not.toBeNull();
+});
+
 test("unmodified open notes follow refresh without autosaving or flushing a stale draft", async () => {
   await click(".note-actions button");
   await refresh("remote");

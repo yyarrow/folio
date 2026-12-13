@@ -46,7 +46,7 @@ export default function NoteEditor({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing || (event.target instanceof Element && event.target.closest(".format-link"))) return;
+      if (event.isComposing || (event.target instanceof Element && event.target.closest(".format-link, .format-more.open"))) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -67,13 +67,26 @@ export default function NoteEditor({
   return (
     <div className="editor-sheet" role="dialog" aria-modal="true" aria-label={heading}>
       <header className="editor-bar">
-        <button className="editor-close" onClick={onClose}>{t("editorDone")}</button>
+        <button className="editor-close" onClick={onClose}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m15 5-7 7 7 7" />
+          </svg>
+          {t("editorBack")}
+        </button>
         <div className="editor-title">
           <strong>{heading}</strong>
           {status && <span role="status">{status}</span>}
         </div>
         <div className="editor-actions">
-          {onDelete && <button className="editor-delete" onClick={onDelete}>{t("delete")}</button>}
+          {onDelete && (
+            <button className="editor-delete" title={t("delete")} aria-label={t("delete")} onClick={onDelete}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+              </svg>
+            </button>
+          )}
           {onSubmit && (
             <button className="save-button" disabled={submitDisabled} onClick={onSubmit}>{submitLabel}</button>
           )}
