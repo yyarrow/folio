@@ -33,7 +33,10 @@ function edit(selector: string, content: string) {
 beforeEach(async () => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("browser", { tabs: { query: async () => [] } });
+  vi.stubGlobal("browser", {
+    tabs: { query: async () => [] },
+    runtime: { onMessage: { addListener: vi.fn(), removeListener: vi.fn() } },
+  });
   vi.mocked(listNotes).mockResolvedValue([original]);
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
@@ -58,6 +61,25 @@ test("unmodified open notes follow refresh without autosaving or flushing a stal
   await refresh("remote");
   expect(field(".editor-sheet").value).toBe("remote");
   await advance(750);
+  await click(".editor-close");
+  expect(saveNote).not.toHaveBeenCalled();
+});
+
+test("clearing a bookmark comment keeps the URL and restores the bookmark card", async () => {
+  const bookmark = { ...original, url: "https://example.org/story", title: "Story" };
+  vi.mocked(listNotes).mockResolvedValue([bookmark]);
+  await act(async () => { window.dispatchEvent(new Event("online")); });
+  await click(".note-actions button");
+  edit(".editor-sheet", "");
+  vi.mocked(listNotes).mockResolvedValue([{ ...bookmark, content: "" }]);
+  await click(".editor-close");
+  expect(saveNote).toHaveBeenCalledWith(expect.objectContaining({ url: bookmark.url, content: "" }));
+  expect(host.querySelector(".bookmark-title")?.textContent).toBe("Story");
+});
+
+test("clearing a note without a selection or URL still prevents an empty save", async () => {
+  await click(".note-actions button");
+  edit(".editor-sheet", "  ");
   await click(".editor-close");
   expect(saveNote).not.toHaveBeenCalled();
 });

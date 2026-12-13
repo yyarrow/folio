@@ -10,7 +10,7 @@ export function useNoteDraft(note: Note | undefined, persist: (note: Note) => Pr
   const value = edit?.value ?? note?.content ?? "";
   const content = value.trim();
   const status = !dirty || !note || value === note.content || content === note.content
-    ? "saved" : !content && !note.selection ? "empty" : "pending";
+    ? "saved" : !content && !note.selection && !note.url ? "empty" : "pending";
 
   function onChange(value: string) {
     setEdit(value === note?.content ? null : { value });

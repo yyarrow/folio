@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useReducer, useRef, us
 import { RichEditor } from "./RichEditor";
 import { useNoteDraft } from "../../lib/editor/useNoteDraft";
 import { renderMarkdown } from "../../lib/markdown";
+import { readSelection } from "../../lib/capture";
 import { downloadExport } from "../../lib/export";
 import { t } from "../../lib/i18n";
 import { listNotes, removeNote, saveNote } from "../../lib/db";
@@ -22,7 +23,6 @@ import {
 import type { Note, PageContext } from "../../lib/types";
 import NoteEditor from "./NoteEditor";
 
-const MAX_SELECTION_LENGTH = 12_000;
 const CONNECT_PAGE_URL = "https://folio.warmbeing.com/?connect=extension";
 type SyncStatus = "local" | "syncing" | "synced" | "offline" | "error";
 type EditorTarget = { kind: "new" } | { kind: "note"; id: string };
@@ -34,22 +34,7 @@ async function readPageContext(): Promise<PageContext> {
   const context: PageContext = { title: tab.title, url: tab.url };
   if (!tab.id || !tab.url || !/^(https?|file):/.test(tab.url)) return context;
 
-  try {
-    if (import.meta.env.FIREFOX) {
-      const results = await browser.tabs.executeScript(tab.id, {
-        code: "window.getSelection()?.toString().trim() ?? ''",
-      });
-      context.selection = String(results?.[0] ?? "").slice(0, MAX_SELECTION_LENGTH) || undefined;
-    } else {
-      const results = await browser.scripting.executeScript({
-        target: { tabId: tab.id },
-        func: () => window.getSelection()?.toString().trim() ?? "",
-      });
-      context.selection = results[0]?.result?.slice(0, MAX_SELECTION_LENGTH) || undefined;
-    }
-  } catch {
-    // Browser-internal and protected pages cannot be scripted; URL metadata still works.
-  }
+  context.selection = await readSelection(tab.id);
   return context;
 }
 
@@ -95,6 +80,14 @@ export default function App() {
       await clearDraft();
     }
   });
+
+  useEffect(() => {
+    const onMessage = (message: { type?: string }) => {
+      if (message?.type === "notes-changed") void refreshNotes();
+    };
+    browser.runtime.onMessage.addListener(onMessage);
+    return () => browser.runtime.onMessage.removeListener(onMessage);
+  }, [refreshNotes]);
 
   const runSync = useCallback(async (showFeedback = false) => {
     setSyncStatus("syncing");
@@ -375,7 +368,7 @@ export default function App() {
 
         {(context.url || context.selection) && (
           <div className="context-card">
-            {context.selection && <blockquote>{context.selection}</blockquote>}
+            {context.selection && <blockquote className="note-md">{renderMarkdown(context.selection)}</blockquote>}
             {context.url && (
               <a href={context.url} target="_blank" rel="noreferrer" title={context.title}>
                 <span className="source-dot">↗</span>
@@ -447,7 +440,10 @@ export default function App() {
                 }}
               >
                 {note.content && <div className="note-md">{renderMarkdown(note.content, { onTagClick: setTagFilter })}</div>}
-                {note.selection && <blockquote>{note.selection}</blockquote>}
+                {!note.content && !note.selection && note.url && (
+                  <div className="note-md bookmark-title">{note.title || displayDomain(note.url)}</div>
+                )}
+                {note.selection && <blockquote className="note-md">{renderMarkdown(note.selection)}</blockquote>}
                 {note.tags.length > 0 && <div className="note-tags">{note.tags.map((tag) => (
                   <button type="button" key={tag} onClick={(event) => { event.stopPropagation(); setTagFilter(tag); }}>#{tag}</button>
                 ))}</div>}

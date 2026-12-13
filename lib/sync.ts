@@ -1,5 +1,5 @@
 import { applySyncState, getSyncState } from "./db";
-import type { SyncState } from "./types";
+import type { Note, SyncState } from "./types";
 
 const SETTINGS_KEY = "cloud-sync-settings";
 const LAST_USER_KEY = "cloud-sync-last-user";
@@ -25,7 +25,21 @@ async function readSettings(): Promise<CloudSyncSettings | null> {
   return null;
 }
 
-async function performSync(deviceToken: string): Promise<void> {
+async function requestSync(deviceToken: string, snapshot: SyncState): Promise<SyncState> {
+  // The cloud only accepts HTTP(S) sources. Keep local paths on this device.
+  const localPages: Note[] = [];
+  const localUrls = new Map<string, string>();
+  const notes: Note[] = [];
+  for (const note of snapshot.notes) {
+    if (/^https?:/i.test(note.url ?? "")) {
+      notes.push(note);
+    } else if (!note.content && !note.selection) {
+      localPages.push(note);
+    } else {
+      if (note.url) localUrls.set(note.id, note.url);
+      notes.push({ ...note, url: undefined });
+    }
+  }
   let response: Response;
   try {
     response = await fetch(SYNC_URL, {
@@ -34,7 +48,7 @@ async function performSync(deviceToken: string): Promise<void> {
         "authorization": `Bearer ${deviceToken}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify(await getSyncState()),
+      body: JSON.stringify({ notes, deletions: snapshot.deletions }),
       cache: "no-store",
     });
   } catch {
@@ -47,7 +61,21 @@ async function performSync(deviceToken: string): Promise<void> {
   if (!Array.isArray(state.notes) || !Array.isArray(state.deletions)) {
     throw new CloudSyncError("unavailable");
   }
-  await applySyncState(state);
+  for (const note of state.notes) {
+    const url = localUrls.get(note.id);
+    if (!note.url && url) note.url = url;
+  }
+  state.notes.push(...localPages);
+  return state;
+}
+
+async function performSync(deviceToken: string): Promise<void> {
+  // If writes keep overtaking responses, leave reconciliation to the next sync.
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const snapshot = await getSyncState();
+    const state = await requestSync(deviceToken, snapshot);
+    if (await applySyncState(state, snapshot)) return;
+  }
 }
 
 let activeSync: Promise<void> | null = null;

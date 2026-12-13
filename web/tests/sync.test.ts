@@ -44,4 +44,12 @@ describe("sync state", () => {
   test("rejects malformed sync payloads", () => {
     expect(parseSyncState({ notes: [{}], deletions: [] })).toBeNull();
   });
+
+  test("accepts a page without a comment only when its URL is valid", () => {
+    const page = note("page", "2026-07-01T01:00:00.000Z", "");
+    const parse = (url: string) => parseSyncState({ notes: [{ ...page, url }], deletions: [] });
+    expect(parse("https://example.com/post")?.notes[0]?.content).toBe("");
+    expect(parse("javascript:alert(1)")).toBeNull();
+    expect(parse("")).toBeNull();
+  });
 });
