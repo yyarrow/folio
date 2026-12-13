@@ -56,8 +56,8 @@ async function requestSync(deviceToken: string, snapshot: SyncState): Promise<Sy
 }
 
 async function performSync(deviceToken: string): Promise<void> {
-  // Retry from the latest snapshot if a save or deletion overtook the response.
-  while (true) {
+  // If writes keep overtaking responses, leave reconciliation to the next sync.
+  for (let attempt = 0; attempt < 3; attempt++) {
     const snapshot = await getSyncState();
     const state = await requestSync(deviceToken, snapshot);
     if (await applySyncState(state, snapshot)) return;
