@@ -24,6 +24,7 @@ import {
   normalizeSharedContext,
 } from "@/lib/notes";
 import type { Note, PageContext, SyncState } from "@/lib/types";
+import { RichEditor, type EditorHandle } from "@/lib/editor/RichEditor";
 import { renderMarkdown } from "@/lib/markdown";
 import DeviceCodeCard from "./device-code-card";
 import NoteEditor from "./note-editor";
@@ -86,7 +87,7 @@ export default function Home() {
   const [creatingDeviceCode, setCreatingDeviceCode] = useState(false);
   const [message, setMessage] = useState("");
   const [installPrompt, setInstallPrompt] = useState<InstallPromptEvent | null>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const composerRef = useRef<EditorHandle>(null);
   const pendingDeleteRef = useRef<{ note: Note; timer: number } | null>(null);
   const commitDeletionRef = useRef<(note: Note) => Promise<void>>(async () => undefined);
   const flushPendingDeleteRef = useRef<() => void>(() => undefined);
@@ -163,7 +164,7 @@ export default function Home() {
       const shared = await consumeSharedContext();
       if (shared) {
         setContext(normalizeSharedContext(shared));
-        window.setTimeout(() => textareaRef.current?.focus(), 80);
+        window.setTimeout(() => composerRef.current?.focus(), 80);
       }
 
       try {
@@ -357,7 +358,7 @@ export default function Home() {
   }
 
   async function saveNoteDraft(): Promise<boolean> {
-    if (!editingNote) return false;
+    if (!editingNote || noteDraft === editingNote.content) return false;
     const nextContent = noteDraft.trim();
     if (nextContent === editingNote.content) return false;
     if (!nextContent && !editingNote.selection) {
@@ -379,7 +380,7 @@ export default function Home() {
       void saveNoteDraft().then((changed) => { if (changed) syncInBackground(); });
     }
     setEditor(null);
-    window.setTimeout(() => { if (!editor || editor.kind === "new") textareaRef.current?.focus(); }, 0);
+    window.setTimeout(() => { if (!editor || editor.kind === "new") composerRef.current?.focus(); }, 0);
   };
 
   function closeEditor(save = true) {
@@ -438,7 +439,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!editingNote) return;
-    if (noteDraft.trim() === editingNote.content) return;
+    if (noteDraft === editingNote.content || noteDraft.trim() === editingNote.content) return;
     setDraftState("pending");
     const timer = window.setTimeout(() => void saveNoteDraft(), 700);
     return () => window.clearTimeout(timer);
@@ -776,12 +777,14 @@ export default function Home() {
             </div>
           )}
 
-          <textarea
-            ref={textareaRef}
+          <RichEditor
+            ref={composerRef}
             value={content}
-            onChange={(event) => { setContent(event.target.value); setSaveState("idle"); }}
+            onChange={value => { setContent(value); setSaveState("idle"); }}
+            onSubmit={handleSave}
             placeholder={context.selection ? t("composerPlaceholderSelection") : t("composerPlaceholder")}
-            rows={7}
+            label={t("noteText")}
+            t={t}
           />
 
           <footer className="composer-footer">
