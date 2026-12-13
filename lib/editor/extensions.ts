@@ -1,4 +1,5 @@
 import { Extension, InputRule, textblockTypeInputRule } from "@tiptap/core";
+import { Code } from "@tiptap/extension-code";
 import { Highlight } from "@tiptap/extension-highlight";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import { TableKit } from "@tiptap/extension-table";
@@ -10,10 +11,13 @@ import { parseMarkdown } from "./markdown";
 
 export const extensions = [
   StarterKit.configure({
+    code: false,
     underline: false,
     trailingNode: false,
     link: { openOnClick: false, autolink: false, linkOnPaste: false, isAllowedUri: safeUrl },
   }),
+  // Old notes can contain inline code inside other marks.
+  Code.extend({ excludes: "code" }),
   Highlight,
   TaskList,
   TaskItem.configure({ nested: true }),
@@ -51,11 +55,18 @@ export const clipboard: EditorProps = {
     const root = template.content;
     for (const item of root.querySelectorAll("ul > li")) {
       const box = item.querySelector('input[type="checkbox"], [role="checkbox"], .checkbox-on, .checkbox-off');
-      if (!box || box.closest("li") !== item) continue;
+      const ownBox = box?.closest("li") === item ? box : null;
+      if (!ownBox && !item.hasAttribute("data-checked")) continue;
       item.parentElement!.setAttribute("data-type", "taskList");
       item.setAttribute("data-type", "taskItem");
-      item.setAttribute("data-checked", String(box.matches("[checked], [aria-checked=true], .checkbox-on")));
-      box.remove();
+      if (ownBox) {
+        item.setAttribute("data-checked", String(ownBox.matches("[checked], [aria-checked=true], .checkbox-on")));
+        ownBox.replaceWith(...ownBox.childNodes);
+      }
+      // TaskItem reads only its first div. Include sibling lists and labels.
+      const body = document.createElement("div");
+      body.append(...item.childNodes);
+      item.append(body);
     }
     for (const span of root.querySelectorAll("span")) {
       const color = span.style.backgroundColor;

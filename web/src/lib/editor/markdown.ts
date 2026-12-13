@@ -13,7 +13,7 @@ function startsBlock(line: string) {
 }
 
 function cells(line: string) {
-  return line.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map(cell => cell.trim());
+  return line.trim().replace(/^\||(?<!\\)\|$/g, "").split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, "|"));
 }
 
 function tableHeader(line: string, next?: string) {
@@ -133,7 +133,8 @@ export function parseMarkdown(source: string, tags = false): JSONContent {
   return { type: "doc", content: blocks(source.replace(/\r\n?/g, "\n").split("\n"), tags) };
 }
 
-function escapeBlock(line: string) {
+function escapeBlock(line: string, i: number, lines: string[]) {
+  if (i && tableHeader(lines[i - 1]!, line)) return line.replace("-", "\\-");
   return startsBlock(line) ? line.replace(/^(\s*\d*)/, "$1\\") : line;
 }
 
@@ -173,7 +174,8 @@ export function serializeMarkdown(node: JSONContent): string {
         const marker = node.type === "orderedList" ? (node.attrs!.start + index) + ". "
           : item.type === "taskItem" ? (item.attrs?.checked ? "- [x] " : "- [ ] ") : "- ";
         const body = item.content!.map(serializeMarkdown).join("\n");
-        return marker + body.replace(/\n/g, "\n  ");
+        const prefix = node.type === "bulletList" && TASK.test(body) ? "- \\" : marker;
+        return prefix + body.replace(/\n/g, "\n  ");
       }).join("\n");
     case "table":
       return table(children);

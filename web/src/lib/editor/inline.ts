@@ -56,9 +56,11 @@ export function parseInline(text: string, tags = false, active: Mark[] = [], lit
   for (let i = 0; i < text.length;) {
     const c = text[i]!;
     const prev = text[i - 1];
+    // When checking literal text, continue from the escaped character so
+    // nested syntax exposed by removing an outer delimiter is checked too.
     if (c === "\\" && text[i + 1] && PUNCT.test(text[i + 1]!)) {
+      if (literals) { literals.add(i++); continue; }
       flush(i);
-      literals?.add(i);
       plain = ++i;
       i++;
       continue;
@@ -68,8 +70,8 @@ export function parseInline(text: string, tags = false, active: Mark[] = [], lit
       while (text[i + size] === c) size++;
       const end = text.indexOf(c.repeat(size), i + size);
       if (end > i + size) {
+        if (literals) { literals.add(i++); continue; }
         flush(i);
-        literals?.add(i);
         let code = text.slice(i + size, end);
         if (size > 1 && code.startsWith(" ") && code.endsWith(" ")) code = code.slice(1, -1);
         out.push({ type: "text", text: code, marks: [...active, { type: "code" }] });
@@ -83,8 +85,8 @@ export function parseInline(text: string, tags = false, active: Mark[] = [], lit
       if (marks[marker] && text[start] && !/\s/.test(text[start]!) && !(c === "_" && prev && WORD.test(prev))) {
         const end = closer(marker, start);
         if (end !== -1) {
+          if (literals) { literals.add(i++); continue; }
           flush(i);
-          literals?.add(i);
           const inner = text.slice(start, end);
           const nested = [...active, { type: marks[marker]! }];
           if (marker === "**" && inner.startsWith("*") && text[end + 2] === "*") {
@@ -114,8 +116,8 @@ export function parseInline(text: string, tags = false, active: Mark[] = [], lit
         }
         const href = text.slice(close + 2, end).trim();
         if (end < text.length && safeUrl(href)) {
+          if (literals) { literals.add(i++); continue; }
           flush(i);
-          literals?.add(i);
           out.push(...parseInline(text.slice(i + 1, close), tags, [...active, { type: "link", attrs: { href } }]));
           i = plain = end + 1;
           continue;
@@ -179,8 +181,10 @@ export function serializeInline(nodes: JSONContent[]): string {
     let outer: Mark | undefined;
     let end = i;
     for (const mark of node.marks ?? []) {
+      // Code is always innermost. Formatting changes inside it must not be lost.
+      if (mark.type === "code" && node.marks!.length > 1) continue;
       let j = i + 1;
-      while (nodes[j]?.type === "text" && nodes[j]!.marks?.some(m =>
+      while (mark.type !== "code" && nodes[j]?.type === "text" && nodes[j]!.marks?.some(m =>
         m.type === mark.type && m.attrs?.href === mark.attrs?.href)) j++;
       if (j > end || (j === end && mark.type === "bold" && outer?.type !== "link")) {
         outer = mark;
@@ -205,8 +209,8 @@ export function serializeInline(nodes: JSONContent[]): string {
         result += inner === href && /^https?:\/\//.test(href) ? href : "[" + inner.replace(/\]/g, "\\]") + "](" + href + ")";
       } else {
         const marker = delimiters[outer.type]!;
-        result += inner.replace(/^(\s*)(.*?)(\s*)$/s, (_, left, body, right) =>
-          body ? left + marker + body + marker + right : inner);
+        const body = inner.trim();
+        result += body ? inner.replace(body, () => marker + body + marker) : inner;
       }
     }
     i = end;

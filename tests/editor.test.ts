@@ -11,7 +11,9 @@ function roundTrip(source: string) {
   // Go through the real schema, including mark ordering, attributes and text merging.
   editor.commands.setContent(parseMarkdown(source), { emitUpdate: false, errorOnInvalidContent: true });
   editor.state.doc.check();
-  return serializeMarkdown(editor.getJSON());
+  const result = serializeMarkdown(editor.getJSON());
+  expect(serializeMarkdown(parseMarkdown(source))).toBe(result);
+  return result;
 }
 
 describe("Folio Markdown round trip", () => {
@@ -21,6 +23,9 @@ describe("Folio Markdown round trip", () => {
     "https://example.org", "see https://a.co/a_b?q=1&y=2#anchor.", "http://a.co/x，中文",
     "[label](https://example.com/#a)", "[**bold**](mailto:a@b.co)", "[x](javascript:alert(1))",
     "# Heading", "## H2", "### H3", "#### H4", "##### H5", "###### H6",
+    "***both***", "**outer *inner***", "**bold `code`**", "==highlight *italic*==", "[a *link*](https://a.co/q(1))",
+    "- \\[ ] plain", "- [ ] one\n  next", "5. a\n  1. b\n6. c", "- [x] a\n  - b\n  - c",
+    "| Code |\n| --- |\n| `a \\| b` |", "https://a.co/abc#tag", "\\**unformatted**",
     "# Heading #tag\n\nbody", "中文 **重点** 和 *强调*", "~~strike~~", "==highlight==",
     "**outer *inner* end**", "==a **bold** word==", "`**literal** #tag`", "**a** *b* ~~c~~ ==d==",
     "- first\n- second", "3. third\n4. fourth", "- a\n  - b\n    - c\n- d",
@@ -41,7 +46,9 @@ describe("Folio Markdown round trip", () => {
   // Bullets use -, nesting uses two spaces, ordered markers count up from the
   // first with a dot, checks use x, rules use ---, emphasis uses * and **.
   // Quotes use one space, fences close, and pipe tables get padded cells, a
-  // header and three-dash separators. Redundant punctuation escapes are removed.
+  // header and three-dash separators. Redundant punctuation escapes and link
+  // labels equal to bare HTTP(S) URLs are removed. Fences use the shortest
+  // safe backtick run (at least three), with a blank line for empty code.
   const normalized = [
     ["a\r\nb\rc", "a\nb\nc"], ["\n\na\n\n\n\nb\n", "a\n\nb"],
     ["# H\ntext\n- item", "# H\n\ntext\n\n- item"], ["* a\n+ b", "- a\n- b"],
@@ -49,11 +56,26 @@ describe("Folio Markdown round trip", () => {
     ["- [X] check", "- [x] check"], ["***", "---"], ["___", "---"],
     ["__b__ _i_", "**b** *i*"], [">no space", "> no space"],
     ["```js\na()", "```js\na()\n```"], ["A|B\n---|---\n1|2", "| A | B |\n| --- | --- |\n| 1 | 2 |"],
+    ["[https://example.org](https://example.org)", "https://example.org"],
+    ["````ts\ncode\n````", "```ts\ncode\n```"], ["```\n```", "```\n\n```"],
     ["a \\* and \\!", "a * and !"], ["\\* and \\!", "\\* and !"],
   ];
   test.each(normalized)("normalizes %j", (md, expected) => {
     expect(roundTrip(md!)).toBe(expected);
     expect(roundTrip(expected!)).toBe(expected);
+  });
+
+  test.each(["**bold**", "*italic*", "==hi==", "~~gone~~", "`code`", "[link](https://example.org)",
+    "a *nested **bold** word*", "# Heading", "> quote", "- item", "1. list", "---", "a|b\n---|---",
+  ])("a literal %j does not become markup on reload", text => {
+    const content = text.split("\n").flatMap((line, i) => [
+      ...(i ? [{ type: "hardBreak" }] : []), { type: "text", text: line },
+    ]);
+    const source = serializeMarkdown({ type: "paragraph", content });
+    editor.commands.setContent(parseMarkdown(source));
+    expect(editor.state.doc.firstChild!.type.name).toBe("paragraph");
+    expect(editor.state.doc.firstChild!.textContent).toBe(text.replace(/\n/g, ""));
+    expect(editor.state.doc.firstChild!.firstChild!.marks).toHaveLength(0);
   });
 
   test("initial content and external replacements never emit updates", () => {
@@ -127,6 +149,20 @@ describe("clipboard", () => {
       .toBe("> [visit](https://example.org) local unsafe\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n```js\nfoo()\n```");
     expect(editor.getHTML()).not.toMatch(/javascript:|class="blue"/);
   });
+
+  test("keeps task labels and nested lists wrapped in divs", () => {
+    expect(paste(`<ul><li><div role="checkbox" aria-checked="true"></div><div>Parent</div>
+      <ul><li>Nested</li></ul></li></ul>`)).toBe("- [x] Parent\n  - Nested");
+  });
+
+  test.each(["# Heading", "- [ ] todo", "- a\n  - b", "1. a\n2. b", "> quote", "```py\ncode\n```"])(
+    "pasting %j preserves the first block",
+    md => {
+      editor.commands.clearContent();
+      editor.view.pasteText(md);
+      expect(serializeMarkdown(editor.getJSON())).toBe(md);
+    },
+  );
 
   test("plain Markdown paste uses the same dialect as stored notes", () => {
     editor.commands.clearContent();
