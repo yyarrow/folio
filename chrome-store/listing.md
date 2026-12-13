@@ -28,7 +28,7 @@ What you can do:
 
 - Capture notes, selected passages, and source links. Selections keep their headings, lists, links, and code
 - Right-click any selection, link, image, or page and choose "Save to Folio", or press Option+Shift+S (Alt+Shift+S) to save the current selection without opening the side panel. An Undo button appears right on the page
-- Optionally turn on a small floating button that appears next to selected text, to save it or add a thought in place
+- Turn on "Selection button" to save selected text with a click. Hover over the Folio icon and click the pencil to add a thought
 - Write in a clean editor with headings, lists, checklists, quotes, code blocks, tables, and highlights. Type Markdown shortcuts like # or - [ ], or use the toolbar. Pasting from web pages, Notion, or Feishu keeps the structure and drops stray styling
 - Open any note in a fullscreen editor that saves as you type
 - Organize ideas with inline #tags, and tap a tag to filter your notes
@@ -37,7 +37,7 @@ What you can do:
 - Keep everything on your device by default
 - Optionally connect Folio Cloud for cross-device sync with a one-time connection code from folio.warmbeing.com
 
-Folio does not read complete web pages or monitor browsing in the background. It accesses the current tab only when you open the extension, use "Save to Folio" in the right-click menu, or press the save shortcut. The floating selection button is off by default; it asks for access to all sites only when you turn it on, and it sends nothing until you click Save. Cloud sync is optional and begins only after you explicitly connect an account.
+Folio does not read complete web pages or monitor browsing in the background. By default, it accesses the current tab only when you open the extension, use "Save to Folio" in the right-click menu, or press the save shortcut. "Selection button" is off by default. Folio asks for access to all sites only when you turn it on. The selection stays on the page until you click the Folio icon or the pencil. Cloud sync is optional and begins only after you explicitly connect an account.
 
 English and Simplified Chinese interfaces are included automatically based on your browser language.
 
@@ -63,7 +63,7 @@ Folio 常驻在 Chrome 侧边栏。点击工具栏图标，或按 Command+Shift+
 - 把选中文本、页面标题和来源链接一起保存
 - 在网页上右键选中文字、链接、图片或页面，选择「保存到 Folio」；或选中文字后按 Option+Shift+S（Windows 为 Alt+Shift+S），不打开侧边栏也能保存，网页上直接显示「撤销」
 - 保存的选中文本会保留标题、列表、链接和代码格式
-- 可选开启划词浮动按钮：选中文字时旁边出现小按钮，一键保存或就地写下想法
+- 开启「划词保存」后，选中文字，点旁边的 Folio 图标就能保存。想写两句？把鼠标移到图标上，再点铅笔
 - 所见即所得的编辑器：标题、列表、待办、引用、代码块、表格、高亮都能直接用，也可以敲 #、- [ ] 等快捷写法；从网页、飞书、Notion 粘贴会保留结构，去掉多余样式
 - 点开任意笔记即可全屏编辑，边写边自动保存
 - 用行内 #标签 整理灵感，点一下标签就能筛选
@@ -72,7 +72,7 @@ Folio 常驻在 Chrome 侧边栏。点击工具栏图标，或按 Command+Shift+
 
 笔记默认只保存在你的设备上。需要跨设备使用时，可以在 folio.warmbeing.com 登录并生成连接码，连接 Folio Cloud；云端同步不会自动开启。
 
-Folio 不会读取完整网页，也不会在后台追踪浏览记录。它只会在你主动打开侧边栏、使用右键「保存到 Folio」或按保存快捷键时访问当前标签页，并且只读取你主动选中的文字。划词浮动按钮默认关闭，只有你在设置里打开时才会申请访问所有网站的权限，并且在你点击保存之前不会发送任何内容。
+Folio 不会读取完整网页，也不会在后台追踪浏览记录。默认情况下，只有在你打开侧边栏、使用右键「保存到 Folio」或按保存快捷键时，Folio 才会访问当前标签页。「划词保存」默认关闭，开启时才会申请访问所有网站的权限。只有点击 Folio 图标或铅笔，选中的文字才会传给扩展。
 
 界面会自动跟随 Chrome，支持英文和简体中文。
 
@@ -85,12 +85,12 @@ Let users capture and manage notes about the page they are actively viewing from
 ### Permission justifications
 
 - `activeTab`: Reads the title and URL of the active page only after the user opens Folio, chooses "Save to Folio" in the context menu, or presses the save shortcut. It does not monitor tabs in the background.
-- `scripting`: Reads only the text the user has deliberately selected on the active page, after one of those user actions, and shows the small "Saved · Undo" confirmation on the page. When the user turns on the optional selection button, it also registers that button's script.
+- `scripting`: Reads only the text the user has deliberately selected on the active page, after one of those user actions, and shows the small "Saved · Undo" confirmation on the page. Turning on "Selection button" also registers its script.
 - `contextMenus`: Adds a single "Save to Folio" item for selections, links, images, and pages.
 - `sidePanel`: Provides Folio's primary note-taking interface alongside the page being read.
 - `storage`: Stores notes, drafts, deletion markers, and the optional revocable cloud device token locally.
 - Host access to `https://folio.warmbeing.com/*`: Connects only to Folio's own authentication and synchronization API after the user explicitly enables cloud sync.
-- Optional host access to `<all_urls>`: Requested only when the user turns on the floating selection button in Folio's menu, and removed when it is turned off. The button's script shows a save button next to text the user selects and sends the selection only when the user clicks it. It is off by default and is not requested on install or update.
+- Optional host access to `<all_urls>`: Folio requests access only when the user turns on "Selection button" in the menu and removes it when the user turns it off. The script displays a Folio icon beside selected text and sends the selection to the extension only when the user chooses Save or Add thought. The feature is off by default. Installation and updates do not request this access.
 
 ### Remote code
 
@@ -128,7 +128,7 @@ Core functionality does not require an account:
 3. Enter a note with a `#tag`, then click Save.
 4. Search for the note, edit it, and export the library as Markdown or JSON from the menu.
 5. Select text on a page, right-click, and choose "Save to Folio". A "Saved to Folio · Undo" message appears at the bottom right, and the note appears in the side panel. Pressing Option+Shift+S (Alt+Shift+S) with text selected does the same.
-6. Optional: in the Folio menu, turn on "Floating save button on selection" and approve the site-access prompt. Select text on a page and use Save or Add thought from the small button that appears.
+6. In the Folio menu, turn on "Selection button" and approve the site-access prompt. Select text on a page and click the Folio icon to save it. Select another passage, hover over the icon and click the pencil to add a thought.
 7. Cloud sync is optional. If reviewers need to test it, provide a temporary invitation code in the private reviewer notes; reviewers can use their own accessible email address for the magic-link sign-in.
 
 ## Assets

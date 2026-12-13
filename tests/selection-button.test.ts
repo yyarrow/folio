@@ -62,7 +62,7 @@ describe("selection button visibility", () => {
     expect(selectionRect(range, false)).toBeUndefined();
   });
 
-  it("uses a style fallback and saves the captured Markdown once if the iframe never responds", async () => {
+  async function showButton(x = 5) {
     vi.useFakeTimers();
     const sendMessage = vi.fn().mockResolvedValue("one-time-token");
     vi.stubGlobal("browser", {
@@ -84,10 +84,41 @@ describe("selection button visibility", () => {
     const root = attach.mock.results[0]!.value as ShadowRoot;
     expect(root.querySelector("style")?.textContent).toContain(":host");
     const selection = select("<span><b>Quote</b></span>");
-    vi.spyOn(selection.getRangeAt(0), "getBoundingClientRect").mockReturnValue(new DOMRect(5, 5, 20, 10));
+    vi.spyOn(selection.getRangeAt(0), "getBoundingClientRect").mockReturnValue(new DOMRect(x, 5, 20, 10));
     events.get("mouseup")!(new MouseEvent("mouseup"));
     await vi.advanceTimersByTimeAsync(150);
-    root.querySelectorAll("button")[1]!.click();
+    return { root, events, selection, sendMessage, navigate };
+  }
+
+  it("shows labelled icons without taking focus and preserves Markdown when Tab moves focus", async () => {
+    const { root, selection, events, sendMessage } = await showButton();
+    expect(document.activeElement).toBe(document.body);
+    expect(selection.toString()).toBe("Quote");
+    const buttons = Array.from(root.querySelectorAll("button"));
+    expect(buttons.map(b => b.title)).toEqual(["saveToFolio", "addThought"]);
+    for (const button of buttons) {
+      expect(button.getAttribute("aria-label")).toBe(button.title);
+      expect(button.textContent).toBe("");
+      expect(button.querySelector("svg")).not.toBeNull();
+    }
+    expect(root.querySelector(".flip")).toBeNull();
+    events.get("keydown")!(new KeyboardEvent("keydown", { key: "Tab", cancelable: true }));
+    expect(root.activeElement).toBe(buttons[0]);
+    selection.removeAllRanges();
+    events.get("selectionchange")!(new Event("selectionchange"));
+    buttons[0]!.click();
+    expect(sendMessage).toHaveBeenCalledWith({ type: "capture-selection", selection: "**Quote**", fallback: false });
+    expect(root.host.isConnected).toBe(false);
+  });
+
+  it("reveals the pencil to the left near the right edge", async () => {
+    const { root } = await showButton(innerWidth - 24);
+    expect(root.querySelector(".flip")).not.toBeNull();
+  });
+
+  it("uses a style fallback and saves the captured Markdown once if the iframe never responds", async () => {
+    const { root, selection, events, sendMessage, navigate } = await showButton();
+    root.querySelector<HTMLButtonElement>('button[aria-label="addThought"]')!.click();
     await vi.advanceTimersByTimeAsync(1);
     expect(navigate).toHaveBeenCalledWith("about:blank#one-time-token");
     expect(root.querySelector("textarea")).toBeNull();

@@ -23,34 +23,58 @@ export function selectionRect(range: Range, backward: boolean) {
   return visible(rect) ? rect : undefined;
 }
 
+function iconButton(label: string, ...paths: string[]) {
+  const button = document.createElement("button");
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  for (const d of paths) {
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
+  button.append(svg);
+  return button;
+}
+
 const styles = `
   :host {
     all: initial !important;
     position: fixed !important;
     width: max-content !important;
     left: var(--folio-x) !important;
+    right: var(--folio-right) !important;
     top: var(--folio-y) !important;
     z-index: 2147483647 !important;
   }
   div {
-    --surface: #fffdf8; --ink: #302d27; --hover: #f2e8d3;
-    display: flex; align-items: center; gap: 2px; padding: 4px;
-    font: 500 13px/1.5 Inter, system-ui, sans-serif;
-    border-radius: 999px; background: var(--surface); color: var(--ink);
-    box-shadow: 0 0 0 1px #3d352614, 0 12px 32px #2b251a24;
+    --surface: #fffdf8; --paper: #f1e5cc; --ink: #5f4c25; --accent: #9b7732;
+    display: flex; direction: ltr; gap: 2px; padding: 2px;
+    border-radius: 9px; background: var(--surface); color: var(--ink);
+    box-shadow: 0 0 0 1px #3d352614, 0 3px 12px #2b251a24;
   }
+  .flip { flex-direction: row-reverse; --slide: 5px; }
   button {
-    font: inherit; color: inherit; background: none; border: 0; border-radius: 999px;
-    padding: 5px 11px; cursor: pointer; white-space: nowrap;
+    display: grid; place-items: center; width: 28px; height: 28px; padding: 0;
+    color: inherit; background: none; border: 0; border-radius: 7px; cursor: pointer;
   }
-  button:hover { background: var(--hover); }
-  button:first-of-type { color: var(--surface); background: var(--ink); }
-  button:first-of-type:hover { opacity: .86; }
+  button:first-child, button:hover { background: var(--paper); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  svg { width: 23px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+  path:first-child:not(:only-child) { fill: var(--surface); }
+  path + path { stroke: var(--accent); }
+  button + button { display: none; }
+  button + button svg { width: 18px; stroke-width: 2; }
+  div:is(:hover, :focus-within) button + button { display: grid; animation: reveal 140ms ease-out; }
+  @keyframes reveal { from { opacity: 0; transform: translateX(var(--slide, -5px)); } }
+  @media (prefers-reduced-motion: reduce) { button { animation: none !important; } }
   .expanded { padding: 8px; border-radius: 14px; }
   iframe { border: 0; width: min(260px, 100vw - 32px); height: 110px; }
   @media (prefers-color-scheme: dark) {
-    div { --surface: #24211c; --ink: #ece6da; --hover: #d4b06a24;
-      box-shadow: 0 0 0 1px #ece1c814, 0 14px 36px #0007; }
+    div { --surface: #24211c; --paper: #423725; --ink: #ece6da; --accent: #d4b06a;
+      box-shadow: 0 0 0 1px #ece1c826, 0 3px 12px #0006; }
   }
 `;
 
@@ -77,28 +101,35 @@ export default defineContentScript({
       root.append(style);
     }
     const pill = document.createElement("div");
-    const save = document.createElement("button");
-    const add = document.createElement("button");
-    save.textContent = t("save");
-    add.textContent = t("addThought");
+    const save = iconButton(t("saveToFolio"),
+      "M7 4h9a4 4 0 0 1 4 4v12H9a5 5 0 0 1-5-5V7a3 3 0 0 1 3-3Z",
+      "M9 4v11a2.5 2.5 0 0 1-5 0M12 9h5m-5 3h5m-5 3h3.5");
+    const add = iconButton(t("addThought"), "M4 20l1-4L17 4a2.12 2.12 0 0 1 3 3L8 19Z M14.5 6.5l3 3");
     root.append(pill);
 
     let timer: number | undefined;
+    let keyboardSelection = "";
     let anchor: { x: number; top: number; bottom: number };
     let editor: { frame: HTMLIFrameElement; token: string; origin: string } | undefined;
 
     function hide() {
       clearTimeout(timer);
+      keyboardSelection = "";
       host.remove();
       editor?.frame.remove();
       editor = undefined;
     }
 
     function position() {
-      const { width, height } = host.getBoundingClientRect();
+      // Anchor the save icon, so revealing the pencil never moves the click target.
+      const { width, height } = editor ? host.getBoundingClientRect() : { width: 32, height: 32 };
       const top = anchor.bottom + height + 16 <= innerHeight ? anchor.bottom + 8 : anchor.top - height - 8;
-      const left = anchor.x - width / 2;
-      host.style.setProperty("--folio-x", Math.max(8, Math.min(left, innerWidth - width - 8)) + "px");
+      const left = Math.max(8, Math.min(anchor.x - width / 2, innerWidth - width - 8));
+      const right = innerWidth - left - width;
+      const flip = !editor && right < 30 + 8;
+      pill.classList.toggle("flip", flip);
+      host.style.setProperty("--folio-x", flip ? "auto" : left + "px");
+      host.style.setProperty("--folio-right", flip ? right + "px" : "auto");
       host.style.setProperty("--folio-y", Math.max(8, Math.min(top, innerHeight - height - 8)) + "px");
     }
 
@@ -126,7 +157,7 @@ export default defineContentScript({
       if (selection) void browser.runtime.sendMessage({ type: "capture-selection", selection, fallback });
       hide();
     }
-    const snapshot = () => selectionToMarkdown().slice(0, MAX_SELECTION_LENGTH);
+    const snapshot = () => keyboardSelection || selectionToMarkdown().slice(0, MAX_SELECTION_LENGTH);
     save.onclick = () => { if (!editor) saveSelection(snapshot()); };
     add.onclick = async () => {
       if (editor) return;
@@ -174,7 +205,18 @@ export default defineContentScript({
     ctx.addEventListener(document, "keyup", event => {
       if (event.shiftKey || event.key === "Shift") schedule(event);
     });
-    ctx.addEventListener(document, "keydown", event => { if (event.key === "Escape") hide(); });
+    ctx.addEventListener(document, "keydown", event => {
+      if (event.key === "Escape") return hide();
+      if (event.key !== "Tab" || event.shiftKey || event.defaultPrevented || editor
+        || !host.isConnected || event.target === host) return;
+      // Moving focus with Tab can collapse the page selection.
+      keyboardSelection = snapshot();
+      event.preventDefault();
+      save.focus({ preventScroll: true });
+    });
+    pill.addEventListener("focusout", event => {
+      if (keyboardSelection && !editor && !pill.contains(event.relatedTarget as Node | null)) hide();
+    });
     ctx.addEventListener(document, "mousedown", event => {
       if (event.target === host) return;
       if (!editor?.origin) return hide();
@@ -182,7 +224,7 @@ export default defineContentScript({
       editor.frame.contentWindow?.postMessage({ type: "outside", token: editor.token }, editor.origin);
     }, { capture: true });
     ctx.addEventListener(document, "selectionchange", () => {
-      if (host.isConnected && !editor && window.getSelection()?.isCollapsed) hide();
+      if (host.isConnected && !editor && !keyboardSelection && window.getSelection()?.isCollapsed) hide();
     });
     ctx.addEventListener(window, "scroll", () => { if (!editor) hide(); }, { capture: true });
     ctx.addEventListener(window, "resize", () => editor ? position() : hide());
