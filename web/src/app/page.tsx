@@ -22,6 +22,7 @@ import {
   extractTags,
   formatNoteDate,
   normalizeSharedContext,
+  parseLaunchIntent,
 } from "@/lib/notes";
 import type { Note, PageContext, SyncState } from "@/lib/types";
 import { RichEditor } from "@/lib/editor/RichEditor";
@@ -149,8 +150,15 @@ export default function Home() {
     window.addEventListener("beforeinstallprompt", onInstallPrompt);
 
     void (async () => {
-      const search = new URLSearchParams(window.location.search);
-      const authResult = search.get("auth");
+      const url = new URL(window.location.href);
+      const authResult = url.searchParams.get("auth");
+      const launchIntent = parseLaunchIntent(url);
+      // Clean the original history entry before openEditor pushes its own.
+      if (authResult || url.searchParams.get("new") === "1") {
+        url.searchParams.delete("auth");
+        url.searchParams.delete("new", "1");
+        window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+      }
       if (authResult === "expired") {
         setMessage(tRef.current("loginLinkExpired"));
       } else if (authResult === "invite-invalid") {
@@ -163,6 +171,8 @@ export default function Home() {
       if (shared) {
         setContext(normalizeSharedContext(shared));
         requestComposerFocus();
+      } else if (launchIntent === "new") {
+        openEditor({ kind: "new" });
       }
 
       try {
@@ -184,12 +194,6 @@ export default function Home() {
         setLocalNoteCount(await countLocalNotes());
         setSession("offline");
         setMessage(tRef.current("offlineLocalOnly"));
-      } finally {
-        if (authResult) {
-          search.delete("auth");
-          const query = search.toString();
-          window.history.replaceState(null, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
-        }
       }
     })().catch(() => {
       setSession("storage-error");
@@ -379,7 +383,10 @@ export default function Home() {
     setInviteCode(invite);
     setShowAccountMenu(true);
     // The code is filled in; the only thing left is the email.
-    window.setTimeout(() => document.querySelector<HTMLInputElement>(".account-login input[type=email]")?.focus(), 120);
+    window.setTimeout(() => {
+      if (window.history.state?.folioEditor) return;
+      document.querySelector<HTMLInputElement>(".account-login input[type=email]")?.focus();
+    }, 120);
     url.searchParams.delete("invite");
     window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
   }, []);
