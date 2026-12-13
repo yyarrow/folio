@@ -12,6 +12,12 @@ export function extractTags(content: string): string[] {
   return [...tags];
 }
 
+export function parseLaunchIntent(url: URL): "new" | "shared" | null {
+  if (url.searchParams.get("shared") === "1") return "shared";
+  if (url.searchParams.get("new") === "1") return "new";
+  return null;
+}
+
 export function normalizeSharedContext(shared: SharedContext): PageContext {
   const rawText = shared.text?.trim() ?? "";
   const matchedUrl = rawText.match(URL_PATTERN)?.[0]?.replace(/[),.;，。；]+$/u, "");

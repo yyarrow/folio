@@ -1,7 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { extractTags, normalizeSharedContext } from "../src/lib/notes";
+import { extractTags, normalizeSharedContext, parseLaunchIntent } from "../src/lib/notes";
 
 describe("mobile note helpers", () => {
+  test("opens a new note only for the shortcut and gives shares priority", () => {
+    const intent = (path: string) => parseLaunchIntent(new URL(path, "https://example.com"));
+    expect(intent("/")).toBeNull();
+    expect(intent("/?new=0&invite=abc&connect=extension")).toBeNull();
+    expect(intent("/?new=1")).toBe("new");
+    expect(intent("/?shared=1")).toBe("shared");
+    expect(intent("/?new=1&shared=1")).toBe("shared");
+  });
+
   test("extracts unique multilingual tags", () => {
     expect(extractTags("今天想到 #产品 #Agent #产品")).toEqual(["产品", "agent"]);
   });
